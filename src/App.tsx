@@ -1,4 +1,4 @@
-import type { Square } from 'chess.js';
+import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import { History } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { opposite, parsePieces, turnOf } from './chess/board';
@@ -13,19 +13,31 @@ import { HistoryPanel } from './components/HistoryPanel';
 import { PieceSprite } from './components/Piece';
 import { PlayerBar } from './components/PlayerBar';
 import { ResultDialog } from './components/ResultDialog';
-import { ReviewPanel, type ReviewView } from './components/ReviewPanel';
+import { ReviewPanel, type Origin, type ReviewView } from './components/ReviewPanel';
 import { Settings } from './components/Settings';
 import { SetupPanel } from './components/SetupPanel';
 import { opponentFor } from './engine/levels';
 import type { Verdict } from './engine/score';
 import { loadHistory, type ArchivedGame } from './game/history';
 import { useEvaluation, useGameSounds, usePreferences } from './game/hooks';
-import { analyst, reviews, store } from './game/services';
+import { analysisEngine, analyst, reviews, store } from './game/services';
 import { sounds } from './game/sounds';
 import { fenAt, isLive, isPlayerTurn } from './game/store';
 import type { GameSnapshot, PlayedMove, SquarePair } from './game/types';
+import {
+  branchWith,
+  explorationFen,
+  pathKey,
+  pathTo,
+  playSquares,
+  playUci,
+  reviewBranch,
+  type Exploration,
+} from './review/explore';
 import { lineFen, lineVerdict, openLine, type LineView } from './review/line';
-import type { GameReview, Grade } from './review/types';
+import { loadTheory } from './review/theory';
+import type { GameReview, Grade, Variation } from './review/types';
+import { useLiveAnalysis } from './review/useLiveAnalysis';
 import './styles/app.css';
 
 /** Un bilan n'a de sens qu'avec au moins un coup de chaque camp. */
@@ -66,14 +78,42 @@ function finalVerdict({ result, moves, viewPly }: GameSnapshot): Verdict | null 
 const toArrow = (uci: string | undefined, kind: ArrowKind) =>
   uci ? [{ from: uci.slice(0, 2) as Square, to: uci.slice(2, 4) as Square, kind }] : [];
 
-/** Meilleur coup (vert) et punition (rouge) d'un coup raté. */
-function reviewArrows(review: GameReview, ply: number): (SquarePair & { kind: ArrowKind })[] {
-  const grade = review.grades[ply - 1];
+/** Meilleur coup (vert) et punition (rouge) d'un coup raté, joué en `ply`-ième position. */
+function reviewArrows(review: GameReview, grade: Grade | undefined, ply: number): (SquarePair & { kind: ArrowKind })[] {
   if (!grade || !FLAWED.has(grade)) return [];
   return [
-    ...toArrow(review.positions[ply - 1]!.choices[0]?.moves[0], 'best'),
-    ...toArrow(review.positions[ply]!.choices[0]?.moves[0], 'threat'),
+    ...toArrow(review.positions[ply - 1]?.choices[0]?.moves[0], 'best'),
+    ...toArrow(review.positions[ply]?.choices[0]?.moves[0], 'threat'),
   ];
+}
+
+/** Pendant le bilan, chaque camp peut jouer à son tour pour essayer un coup. */
+function freeMovable(fen: string): Movable | null {
+  const chess = new Chess(fen);
+  if (chess.isGameOver()) return null;
+  const bySquare = new Map<Square, Target[]>();
+  for (const move of chess.moves({ verbose: true })) {
+    const targets = bySquare.get(move.from) ?? [];
+    if (!targets.some((target) => target.to === move.to)) {
+      targets.push({ to: move.to, capture: Boolean(move.captured), promotion: Boolean(move.promotion) });
+    }
+    bySquare.set(move.from, targets);
+  }
+  return { color: chess.turn(), mode: 'move', targets: (from) => bySquare.get(from) ?? [] };
+}
+
+/** Dernière évaluation connue le long de la variante, en attendant l'analyse du dernier coup. */
+function latestVerdict(
+  review: GameReview,
+  moves: readonly PlayedMove[],
+  exploration: Exploration,
+  analysed: ReadonlyMap<string, GameReview['positions'][number]>,
+): Verdict {
+  for (let count = exploration.step; count > 0; count--) {
+    const position = analysed.get(pathKey(pathTo(moves, exploration, count)));
+    if (position) return position.verdict;
+  }
+  return review.positions[exploration.startPly]!.verdict;
 }
 
 export function App() {
@@ -88,9 +128,12 @@ export function App() {
   const [reviewFor, setReviewFor] = useState('');
   const [reviewView, setReviewView] = useState<ReviewView>('summary');
   const [line, setLine] = useState<LineView | null>(null);
+  const [exploration, setExploration] = useState<Exploration | null>(null);
   const [history, setHistory] = useState<ArchivedGame[]>([]);
   const lineRef = useRef(line);
   lineRef.current = line;
+  const explorationRef = useRef(exploration);
+  explorationRef.current = exploration;
 
   const { phase, playerColor, moves, viewPly, result, setup } = game;
   const panel: PanelView = chosenPanel === 'review' && reviewFor !== game.id ? 'game' : chosenPanel;
@@ -99,17 +142,30 @@ export function App() {
   const reviewing = panel === 'review' && review !== null;
   const canReview = phase === 'over' && moves.length >= MIN_REVIEW_PLIES;
 
-  // En variante, l'échiquier montre la suite proposée à la place de la partie.
-  const shownMoves = useMemo(
-    () => (line ? [...moves.slice(0, line.startPly), ...line.frames.slice(0, line.step)] : moves.slice(0, viewPly)),
-    [moves, viewPly, line],
+  // Les coups essayés pendant le bilan sont analysés au fur et à mesure.
+  const tried = reviewing && exploration ? exploration : null;
+  const analysed = useLiveAnalysis(
+    analysisEngine,
+    tried ? tried.moves.map((_, i) => pathTo(moves, tried, i + 1)) : [],
   );
-  const fen = line ? lineFen(line) : fenAt(game, viewPly);
+  const branch = useMemo(
+    () => (tried && review ? reviewBranch(moves, review, tried, analysed) : null),
+    [tried, review, analysed, moves],
+  );
+
+  // En variante, l'échiquier montre la suite proposée à la place de la partie.
+  const shownMoves = useMemo(() => {
+    if (line) return [...line.base, ...line.frames.slice(0, line.step)];
+    if (tried) return [...moves.slice(0, tried.startPly), ...tried.moves.slice(0, tried.step)];
+    return moves.slice(0, viewPly);
+  }, [moves, viewPly, line, tried]);
+  const fen = line ? lineFen(line) : tried ? explorationFen(moves, tried) : fenAt(game, viewPly);
   const lastMove: PlayedMove | null = shownMoves.at(-1) ?? null;
   const orientation = flipped ? opposite(playerColor) : playerColor;
   const opponent = opponentFor(setup.elo);
   // La pendule et les messages ne changent rien aux coups possibles.
   const movable = useMemo(() => movableFor(game), [phase, live, playerColor, moves]);
+  const reviewMovable = useMemo(() => (reviewing && !line ? freeMovable(fen) : null), [reviewing, line, fen]);
 
   const ended = line ? null : finalVerdict(game);
   const analysing =
@@ -124,13 +180,22 @@ export function App() {
   const verdict: Verdict | null = reviewing
     ? line
       ? lineVerdict(line)
-      : review.positions[viewPly]!.verdict
+      : tried
+        ? latestVerdict(review, moves, tried, analysed)
+        : review.positions[viewPly]!.verdict
     : (ended ?? evaluated);
   const showEval = preferences.evalBar || reviewing;
   useGameSounds(game, preferences.sound);
 
   useEffect(() => setFlipped(false), [phase === 'setup', playerColor]);
-  useEffect(() => setLine(null), [game.id]);
+  useEffect(() => {
+    setLine(null);
+    setExploration(null);
+  }, [game.id]);
+  // Les coups essayés sont reconnus comme théoriques : la base doit être prête.
+  useEffect(() => {
+    if (reviewing) void loadTheory();
+  }, [reviewing]);
   // Une analyse en cours n'a plus lieu d'être quand on passe à une autre partie.
   useEffect(() => {
     if (reviewState.status === 'running' && reviewState.gameId !== game.id) reviews.cancel();
@@ -138,7 +203,61 @@ export function App() {
 
   const goTo = (ply: number) => {
     setLine(null);
+    setExploration(null);
     store.goTo(ply);
+  };
+
+  /** Coups qui mènent à une origine : la partie, puis la variante jusqu'à cette position. */
+  const originMoves = (origin: Origin): PlayedMove[] => {
+    const played = store.getSnapshot().moves;
+    const current = explorationRef.current;
+    if ('ply' in origin || !current) return played.slice(0, 'ply' in origin ? origin.ply : 0);
+    return [...played.slice(0, current.startPly), ...current.moves.slice(0, origin.step)];
+  };
+
+  /** Ajoute un coup à la variante en cours, ou en ouvre une depuis la position affichée. */
+  const tryMove = (move: PlayedMove) => {
+    setLine(null);
+    setReviewView('moves');
+    if (preferences.sound) sounds.move(move);
+    const current = explorationRef.current;
+    const { moves: played, viewPly: ply } = store.getSnapshot();
+    if (!current) {
+      // Le coup de la partie : on avance simplement dans la partie.
+      if (played[ply]?.uci === move.uci) store.goTo(ply + 1);
+      else setExploration({ startPly: ply, moves: [move], step: 1 });
+      return;
+    }
+    if (current.step === 0 && played[current.startPly]?.uci === move.uci) {
+      setExploration(null);
+      store.goTo(current.startPly + 1);
+      return;
+    }
+    setExploration(branchWith(current, move));
+  };
+
+  /** Joue un coup UCI depuis une origine (partie ou variante), comme si on l'avait posé sur l'échiquier. */
+  const tryFrom = (origin: Origin, uci: string) => {
+    const base = originMoves(origin);
+    const move = playUci(base.at(-1)?.fen ?? fenAt(store.getSnapshot(), 0), uci);
+    if (!move) return;
+    if ('ply' in origin) {
+      explorationRef.current = null;
+      setExploration(null);
+      store.goTo(origin.ply);
+    } else if (explorationRef.current) {
+      explorationRef.current = { ...explorationRef.current, step: origin.step };
+    }
+    tryMove(move);
+  };
+
+  const stepExploration = (step: number) => {
+    const current = explorationRef.current;
+    if (!current) return;
+    const next = Math.min(Math.max(step, 0), current.moves.length);
+    if (preferences.sound && next === current.step + 1) sounds.move(current.moves[next - 1]!);
+    else if (preferences.sound && next !== current.step) sounds.step();
+    setExploration({ ...current, step: next });
   };
 
   const stepLine = (step: number) => {
@@ -167,8 +286,10 @@ export function App() {
     void reviews.start(store.getSnapshot());
   };
 
-  const showLine = (title: string, startPly: number, variation: GameReview['positions'][number]['choices'][number]) => {
-    setLine(openLine(title, startPly, fenAt(store.getSnapshot(), startPly), variation));
+  const showLine = (title: string, origin: Origin, variation: Variation) => {
+    const base = originMoves(origin);
+    const startPly = 'ply' in origin ? origin.ply : (explorationRef.current?.startPly ?? 0);
+    setLine(openLine(title, base, startPly, variation));
   };
 
   useEffect(() => {
@@ -186,6 +307,21 @@ export function App() {
         };
         if (event.key === 'Escape') setLine(null);
         else if (event.key in steps) stepLine(steps[event.key]!);
+        else return;
+        event.preventDefault();
+        return;
+      }
+      const branchNow = explorationRef.current;
+      if (branchNow) {
+        const steps: Record<string, number> = {
+          ArrowLeft: branchNow.step - 1,
+          ArrowRight: branchNow.step + 1,
+          ArrowUp: 0,
+          ArrowDown: branchNow.moves.length,
+        };
+        if (event.key === 'Escape' || (event.key === 'ArrowLeft' && branchNow.step === 0)) setExploration(null);
+        else if (event.key in steps) stepExploration(steps[event.key]!);
+        else if (event.key === 'f') setFlipped((value) => !value);
         else return;
         event.preventDefault();
         return;
@@ -211,10 +347,16 @@ export function App() {
     ? (parsePieces(fen).find((piece) => piece.type === 'k' && piece.color === turnOf(fen))?.square ?? null)
     : null;
 
+  const triedPly = tried ? tried.startPly + tried.step : 0;
+  const triedGrade = tried && branch && tried.step > 0 ? branch.grades[tried.step - 1] : undefined;
   const arrows = reviewing
     ? line
       ? []
-      : reviewArrows(review, viewPly)
+      : tried
+        ? branch
+          ? reviewArrows(branch.review, triedGrade, triedPly)
+          : []
+        : reviewArrows(review, review.grades[viewPly - 1], viewPly)
     : live && game.hint
       ? [{ ...game.hint, kind: 'hint' as const }]
       : [];
@@ -259,14 +401,24 @@ export function App() {
         state={reviewState.status !== 'idle' && reviewState.gameId === game.id ? reviewState : { status: 'idle' }}
         view={reviewView}
         line={line}
-        onView={setReviewView}
+        exploration={tried}
+        branch={branch}
+        onView={(view) => {
+          if (view === 'summary') setExploration(null);
+          setLine(null);
+          setReviewView(view);
+        }}
         onGoTo={goTo}
+        onTry={tryFrom}
         onShowLine={showLine}
         onLineStep={stepLine}
         onCloseLine={() => setLine(null)}
+        onExploreStep={stepExploration}
+        onCloseExploration={() => setExploration(null)}
         onRetry={() => void reviews.start(store.getSnapshot())}
         onLeave={() => {
           setLine(null);
+          setExploration(null);
           setPanel('game');
         }}
         onFlip={() => setFlipped(!flipped)}
@@ -324,14 +476,19 @@ export function App() {
               orientation={orientation}
               lastMove={lastMove}
               checkedKing={checkedKing}
-              fallenKing={live && !line && result?.winner ? opposite(result.winner) : null}
-              movable={line ? null : movable}
+              fallenKing={live && !line && !tried && result?.winner ? opposite(result.winner) : null}
+              movable={line ? null : reviewing ? reviewMovable : movable}
               premove={live ? game.premove : null}
               arrows={arrows}
-              grade={reviewing && !line && viewPly > 0 ? review.grades[viewPly - 1] : null}
+              grade={
+                !reviewing || line ? null : tried ? (tried.step > 0 ? (triedGrade ?? null) : null) : viewPly > 0 ? review.grades[viewPly - 1] : null
+              }
               showTargets={preferences.legalMoves}
               onMove={(from, to, promotion) => {
-                if (isPlayerTurn(game)) store.play(from, to, promotion);
+                if (reviewing) {
+                  const move = playSquares(fen, from, to, promotion as PieceSymbol | undefined);
+                  if (move) tryMove(move);
+                } else if (isPlayerTurn(game)) store.play(from, to, promotion);
                 else store.setPremove(from, to);
               }}
               onCancelPremove={() => store.cancelPremove()}

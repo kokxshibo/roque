@@ -19,6 +19,8 @@ const OPTIONS = { MultiPV: CHOICES };
 /** Premier passage sur toute la partie, puis vérification approfondie des moments qui comptent. */
 const SURVEY = { depth: 14, movetime: 800 };
 const VERIFY = { depth: 19, movetime: 1300 };
+/** Analyse d'un coup joué à la main pendant la relecture : une seule position, assez vite pour du direct. */
+const LIVE = { depth: 18, movetime: 1500 };
 /** Part de la barre de progression attribuée au premier passage. */
 const SURVEY_SHARE = 0.6;
 /** Longueur maximale des mats cherchés par suites d'échecs, en coups. */
@@ -156,16 +158,53 @@ function withChoice(position: ReviewedPosition, moves: string[], verdict: Verdic
  */
 function reconcile(moves: readonly PlayedMove[], fens: readonly string[], positions: ReviewedPosition[]): void {
   for (let i = moves.length - 1; i >= 0; i--) {
-    const [move, position, next] = [moves[i]!, positions[i]!, positions[i + 1]!];
-    const seen = position.choices.find((choice) => choice.moves[0] === move.uci);
-    const actual = chanceFor(next.verdict, move.color);
-    const expected = chanceFor((seen ?? position.choices.at(-1)!).verdict, move.color);
-    const mateAhead = mateFor(next.verdict, move.color) !== null && mateFor(position.verdict, move.color) === null;
-    const outdated = seen ? Math.abs(actual - expected) >= DISAGREEMENT : actual - expected >= DISAGREEMENT;
-    if (!outdated && !mateAhead) continue;
-    const line = [move.uci, ...(next.choices[0]?.moves ?? [])];
-    positions[i] = withChoice(position, line, beforeMove(next.verdict, move.color), fens[i]!);
+    positions[i] = crossCheck(moves[i]!, fens[i]!, positions[i]!, positions[i + 1]!);
   }
+}
+
+/**
+ * Corrige la position avant un coup d'après l'analyse de la position qui le suit, plus
+ * profonde pour ce coup-là. Renvoie la position inchangée si les deux analyses s'accordent.
+ */
+export function crossCheck(
+  move: PlayedMove,
+  fenBefore: string,
+  before: ReviewedPosition,
+  after: ReviewedPosition,
+): ReviewedPosition {
+  if (!before.choices.length) return before;
+  const seen = before.choices.find((choice) => choice.moves[0] === move.uci);
+  const actual = chanceFor(after.verdict, move.color);
+  const expected = chanceFor((seen ?? before.choices.at(-1)!).verdict, move.color);
+  const mateAhead = mateFor(after.verdict, move.color) !== null && mateFor(before.verdict, move.color) === null;
+  const outdated = seen ? Math.abs(actual - expected) >= DISAGREEMENT : actual - expected >= DISAGREEMENT;
+  if (!outdated && !mateAhead) return before;
+  const line = [move.uci, ...(after.choices[0]?.moves ?? [])];
+  return withChoice(before, line, beforeMove(after.verdict, move.color), fenBefore);
+}
+
+/**
+ * Analyse d'une position atteinte en dehors de la partie, avec les mêmes garde-fous que le
+ * bilan : variantes de mat complétées, mats par échecs vérifiés exhaustivement.
+ */
+export async function examinePosition(
+  engine: Searcher,
+  played: readonly string[],
+  signal: AbortSignal,
+): Promise<ReviewedPosition> {
+  const chess = new Chess();
+  for (const uci of played) chess.move(uci);
+  const result = detectResult(chess);
+  if (result) {
+    return { verdict: result.winner ? { kind: 'mated', winner: result.winner } : { kind: 'drawn' }, choices: [] };
+  }
+  const fen = chess.fen();
+  const turn = turnOf(fen);
+  const { lines } = await engine.search({ moves: played, options: OPTIONS, limit: LIVE }, signal);
+  const position = await reviewPosition(engine, fen, played, lines, signal);
+  if (mateFor(position.verdict, turn) !== null) return position;
+  const mate = await findForcedMate(fen, FORCED_MATE, signal);
+  return mate ? withChoice(position, mate, mateVerdict(mate, turn), fen) : position;
 }
 
 /** Écart de chances de gain au-delà duquel deux évaluations se contredisent. */

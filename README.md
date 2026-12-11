@@ -39,7 +39,10 @@ dans le navigateur) :
 - la précision de chaque camp et la courbe de l'avantage ;
 - une explication en français, construite à partir de faits vérifiés (matériel gagné ou perdu au bout de la variante,
   mat permis ou manqué, évolution de la position) ;
-- les trois meilleurs choix de chaque position, et les variantes rejouées sur l'échiquier : meilleur coup, punition, mat.
+- les trois meilleurs choix de chaque position : **Meilleur coup** et **La punition** jouent un seul coup sur l'échiquier,
+  seuls les mats sont rejoués en entier, jusqu'au mat ;
+- **Ta variante** : pendant la relecture, joue n'importe quel coup sur l'échiquier, pour toi comme pour l'adversaire.
+  Chaque coup est analysé en direct (environ 2 secondes) et noté avec exactement la même méthode que la partie.
 
 Les mats sont vérifiés jusqu'au bout. Une variante de mat se termine toujours par un mat réel sur l'échiquier, et un
 chercheur exact (toutes les défenses essayées) complète le moteur sur les mats par échecs successifs, jusqu'à 5 coups.

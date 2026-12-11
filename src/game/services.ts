@@ -12,7 +12,9 @@ import type { GameSetup } from './types';
 
 const botEngine = createStockfish();
 export const reviews = new ReviewSession();
-export const analyst = new StockfishAnalyst(createStockfish());
+/** Moteur à pleine force : indices et évaluation en partie, coups essayés pendant le bilan. */
+export const analysisEngine = createStockfish();
+export const analyst = new StockfishAnalyst(analysisEngine);
 
 export const store = new GameStore(
   { bot: new StockfishBot(botEngine), analyst },

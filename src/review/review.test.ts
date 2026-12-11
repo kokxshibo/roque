@@ -156,7 +156,7 @@ describe('mats', () => {
 
   it('rejoue une variante et fait décroître le mat à chaque coup', () => {
     const variation: Variation = { moves: ['f6a6', 'f7f6', 'e5f6', 'g8g7', 'a6a8'], verdict: { kind: 'mate', value: 3 } };
-    const line = openLine('Mat en 3', 0, 'r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1', variation);
+    const line = openLine('Mat en 3', [], 0, variation, 'r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1');
     expect(line.mates).toBe(true);
     expect(lineVerdict({ ...line, step: 2 })).toEqual({ kind: 'mate', value: 2 });
     expect(lineVerdict({ ...line, step: 5 })).toEqual({ kind: 'mated', winner: 'w' });

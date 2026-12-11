@@ -21,11 +21,12 @@ import { describeReason } from '../chess/outcome';
 import { opponentFor } from '../engine/levels';
 import { formatVerdict, type Verdict } from '../engine/score';
 import { fenAt } from '../game/store';
-import type { GameSnapshot } from '../game/types';
-import { explainMove, GRADE_LABELS, variationSan } from '../review/explain';
+import type { GameSnapshot, PlayedMove } from '../game/types';
+import { explainMove, GRADE_LABELS, variationSan, type Explanation } from '../review/explain';
+import type { BranchReview, Exploration } from '../review/explore';
 import type { LineView } from '../review/line';
 import type { ReviewState } from '../review/session';
-import { GRADES, type GameReview, type Grade, type Variation } from '../review/types';
+import { GRADES, type GameReview, type Grade, type ReviewedPosition, type Variation } from '../review/types';
 import { Avatar, PlayerAvatar } from './Avatar';
 import { EvalGraph } from './EvalGraph';
 import { GradeIcon } from './GradeIcon';
@@ -41,16 +42,29 @@ const TABLE = GRADES.filter((grade) => grade !== 'forced');
 
 export type ReviewView = 'summary' | 'moves';
 
+/** Position de départ d'un coup essayé : dans la partie (après `ply` coups) ou dans la variante (après `step` coups). */
+export type Origin = { ply: number } | { step: number };
+
+/** Notes pour lesquelles on propose le meilleur coup et la punition. */
+const FLAWED = new Set<Grade>(['inaccuracy', 'mistake', 'miss', 'blunder']);
+
 interface ReviewPanelProps {
   game: GameSnapshot;
   state: ReviewState;
   view: ReviewView;
   line: LineView | null;
+  exploration: Exploration | null;
+  branch: BranchReview | null;
   onView: (view: ReviewView) => void;
   onGoTo: (ply: number) => void;
-  onShowLine: (title: string, startPly: number, variation: Variation) => void;
+  /** Joue un seul coup à partir d'une position : il est ensuite noté en direct. */
+  onTry: (origin: Origin, uci: string) => void;
+  /** Rejoue une suite de coups, réservé aux mats. */
+  onShowLine: (title: string, origin: Origin, variation: Variation) => void;
   onLineStep: (step: number) => void;
   onCloseLine: () => void;
+  onExploreStep: (step: number) => void;
+  onCloseExploration: () => void;
   onRetry: () => void;
   onLeave: () => void;
   onFlip: () => void;
@@ -211,19 +225,24 @@ function CountButton({ value, label, onClick }: { value: number; label: string; 
 }
 
 function Moves(props: ReviewPanelProps & { review: GameReview }) {
-  const { game, review, line, onGoTo, onView, onShowLine, onFlip } = props;
+  const { game, review, line, exploration, branch, onGoTo, onView, onFlip } = props;
   const { viewPly, moves } = game;
   const last = moves.length;
   const nextKey = review.grades.findIndex((grade, i) => i + 1 > viewPly && KEY_MOMENTS.has(grade));
 
+  let card;
+  if (line) card = <LinePlayer {...props} line={line} />;
+  else if (exploration && branch) card = <ExploreCard {...props} review={review} exploration={exploration} branch={branch} />;
+  else card = <Coach {...props} review={review} />;
+
   return (
     <div className="review__body review__body--moves">
-      {line ? <LinePlayer {...props} line={line} /> : <Coach game={game} review={review} onShowLine={onShowLine} />}
+      {card}
       <EvalGraph
         positions={review.positions}
         moves={moves}
         grades={review.grades}
-        current={line ? line.startPly : viewPly}
+        current={line ? line.startPly : exploration ? exploration.startPly : viewPly}
         height={52}
         onSelect={onGoTo}
       />
@@ -257,13 +276,78 @@ function Moves(props: ReviewPanelProps & { review: GameReview }) {
   );
 }
 
-interface CoachProps {
-  game: GameSnapshot;
-  review: GameReview;
+/** Une suite se termine-t-elle par un mat sur l'échiquier ? Seules celles-là sont rejouées en entier. */
+function endsInMate(fen: string, variation: Variation): boolean {
+  if (variation.verdict.kind !== 'mate') return false;
+  return variationSan(fen, variation.moves).at(-1)?.endsWith('#') ?? false;
+}
+
+const mateTitle = (variation: Variation) =>
+  `Mat en ${variation.verdict.kind === 'mate' ? Math.abs(variation.verdict.value) : ''}`;
+
+interface MoveCardProps {
+  /** Le coup commenté. */
+  move: PlayedMove;
+  explanation: Explanation;
+  /** Positions avant et après le coup. */
+  before: ReviewedPosition;
+  after: ReviewedPosition;
+  fenBefore: string;
+  /** Origines des positions avant et après le coup, pour y essayer un autre coup. */
+  originBefore: Origin;
+  originAfter: Origin;
+  mine: boolean;
+  opponentName: string;
+  onTry: ReviewPanelProps['onTry'];
   onShowLine: ReviewPanelProps['onShowLine'];
 }
 
-function Coach({ game, review, onShowLine }: CoachProps) {
+/** Note, explication et pistes d'un coup, qu'il vienne de la partie ou d'une variante essayée. */
+function MoveCard({ move, explanation, before, after, fenBefore, originBefore, originAfter, mine, opponentName, onTry, onShowLine }: MoveCardProps) {
+  const best = before.choices[0];
+  const reply = after.choices[0];
+  const flawed = FLAWED.has(explanation.grade);
+  return (
+    <>
+      <div className="coach__head">
+        <GradeIcon grade={explanation.grade} size={30} />
+        <p className="coach__lead">
+          <span className="coach__who">{mine ? 'Toi' : opponentName}</span>
+          <San san={move.san} /> {explanation.verdict}
+        </p>
+        <VerdictChip verdict={after.verdict} />
+      </div>
+      <p className="coach__reason">{explanation.reason}</p>
+      <div className="coach__buttons">
+        {explanation.allowedMate && (
+          <button type="button" className="button coach__mate" onClick={() => onShowLine(mateTitle(explanation.allowedMate!.line), originAfter, explanation.allowedMate!.line)}>
+            <Play size={16} /> Voir le mat
+          </button>
+        )}
+        {explanation.missedMate && (
+          <button type="button" className="button coach__best" onClick={() => onShowLine(mateTitle(explanation.missedMate!.line), originBefore, explanation.missedMate!.line)}>
+            <Play size={16} /> Voir le mat manqué
+          </button>
+        )}
+        {flawed && !explanation.missedMate && best && (
+          <button type="button" className="button coach__best" onClick={() => onTry(originBefore, best.moves[0]!)}>
+            <Play size={16} /> Meilleur coup
+          </button>
+        )}
+        {flawed && !explanation.allowedMate && reply && (
+          <button type="button" className="button" onClick={() => onTry(originAfter, reply.moves[0]!)}>
+            <Play size={16} /> La punition
+          </button>
+        )}
+      </div>
+      <Choices title="Les meilleurs choix" fen={fenBefore} position={before} played={move.uci} origin={originBefore} onTry={onTry} onShowLine={onShowLine} />
+    </>
+  );
+}
+
+const TRY_HINT = 'Joue un autre coup sur l’échiquier pour l’essayer : il sera noté en direct.';
+
+function Coach({ game, review, onTry, onShowLine }: ReviewPanelProps & { review: GameReview }) {
   const { viewPly, moves, playerColor, setup } = game;
   const opponent = opponentFor(setup.elo);
   const ply = viewPly - 1;
@@ -287,53 +371,115 @@ function Coach({ game, review, onShowLine }: CoachProps) {
     return (
       <section className="coach">
         <p className="coach__lead">Position de départ.</p>
-        <p className="coach__reason">Avance avec la flèche droite ou clique sur un coup pour lire son analyse.</p>
-        <Choices title="Premiers coups conseillés" fen={START_FEN} position={review.positions[0]!} played={moves[0]?.uci} startPly={0} onShowLine={onShowLine} />
+        <p className="coach__reason">Avance avec la flèche droite, clique sur un coup, ou joue un coup sur l’échiquier pour l’essayer.</p>
+        <Choices title="Premiers coups conseillés" fen={START_FEN} position={review.positions[0]!} played={moves[0]?.uci} origin={{ ply: 0 }} onTry={onTry} onShowLine={onShowLine} />
       </section>
     );
   }
 
-  const mine = move.color === playerColor;
-  const after = review.positions[viewPly]!;
-  const before = review.positions[ply]!;
-  const best = before.choices[0];
-  const bad = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(explanation.grade);
-  const reply = after.choices[0];
-
   return (
     <section className="coach" data-grade={explanation.grade} aria-live="polite">
+      <MoveCard
+        move={move}
+        explanation={explanation}
+        before={review.positions[ply]!}
+        after={review.positions[viewPly]!}
+        fenBefore={fenBefore}
+        originBefore={{ ply }}
+        originAfter={{ ply: viewPly }}
+        mine={move.color === playerColor}
+        opponentName={opponent.name}
+        onTry={onTry}
+        onShowLine={onShowLine}
+      />
+      <p className="coach__hint">{TRY_HINT}</p>
+    </section>
+  );
+}
+
+function ExploreCard(props: ReviewPanelProps & { review: GameReview; exploration: Exploration; branch: BranchReview }) {
+  const { game, exploration, branch, onTry, onShowLine, onExploreStep, onCloseExploration } = props;
+  const { playerColor, setup } = game;
+  const opponent = opponentFor(setup.elo);
+  const { startPly, moves: tried, step } = exploration;
+  const ply = startPly + step - 1;
+  const move = tried[step - 1];
+  const grade = step > 0 ? branch.grades[step - 1] : undefined;
+  const fenOf = (count: number) => branch.moves[count - 1]?.fen ?? START_FEN;
+
+  const explanation = useMemo(() => {
+    if (!move || !grade) return null;
+    return explainMove({
+      move,
+      fenBefore: fenOf(ply),
+      previousMove: branch.moves[ply - 1],
+      previousFen: ply > 0 ? fenOf(ply - 1) : undefined,
+      review: branch.review,
+      ply,
+      opening: findOpening(branch.moves.slice(0, ply + 1).map((m) => m.fen)),
+      speakers: { player: playerColor, opponent: opponent.name },
+    });
+  }, [move, grade, branch, ply]);
+
+  const startFen = fenOf(startPly);
+  const whose = (color: Color) => (color === playerColor ? 'ton coup' : `le coup de ${opponent.name}`);
+
+  return (
+    <section className="coach coach--explore" data-grade={explanation?.grade} aria-live="polite">
       <div className="coach__head">
-        <GradeIcon grade={explanation.grade} size={30} />
-        <p className="coach__lead">
-          <span className="coach__who">{mine ? 'Toi' : opponent.name}</span>
-          <San san={move.san} /> {explanation.verdict}
+        <p className="coach__lead">Ta variante</p>
+        <button type="button" className="icon-button" aria-label="Revenir à la partie" title="Revenir à la partie (Échap)" onClick={onCloseExploration}>
+          <X size={20} />
+        </button>
+      </div>
+      <ol className="line__moves">
+        {tried.map((tryMove, i) => {
+          const tryGrade = branch.grades[i];
+          return (
+            <li key={i}>
+              <button type="button" aria-current={step === i + 1 ? 'step' : undefined} onClick={() => onExploreStep(i + 1)}>
+                {(tryMove.color === 'w' || i === 0) && (
+                  <span className="line__number">
+                    {moveNumber(startFen, i)}
+                    {tryMove.color === 'w' ? '.' : '…'}
+                  </span>
+                )}
+                <San san={tryMove.san} />
+                {tryGrade ? <GradeIcon grade={tryGrade} size={15} /> : <span className="line__pending" aria-label="analyse en cours" />}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {step === 0 ? (
+        <p className="coach__reason">Joue un coup sur l’échiquier : il sera noté en direct, que ce soit le tien ou celui de {opponent.name}.</p>
+      ) : explanation && move ? (
+        <MoveCard
+          move={move}
+          explanation={explanation}
+          before={branch.review.positions[ply]!}
+          after={branch.review.positions[ply + 1]!}
+          fenBefore={fenOf(ply)}
+          originBefore={{ step: step - 1 }}
+          originAfter={{ step }}
+          mine={move.color === playerColor}
+          opponentName={opponent.name}
+          onTry={onTry}
+          onShowLine={onShowLine}
+        />
+      ) : (
+        <p className="coach__waiting">
+          <Sparkles size={18} /> Stockfish analyse {move ? whose(move.color) : 'la position'}…
         </p>
-        <VerdictChip verdict={after.verdict} />
+      )}
+      <div className="line__controls">
+        <NavButton label="Coup précédent de la variante" disabled={step === 0} onClick={() => onExploreStep(step - 1)}>
+          <ChevronLeft />
+        </NavButton>
+        <NavButton label="Coup suivant de la variante" disabled={step === tried.length} onClick={() => onExploreStep(step + 1)}>
+          <ChevronRight />
+        </NavButton>
       </div>
-      <p className="coach__reason">{explanation.reason}</p>
-      <div className="coach__buttons">
-        {explanation.allowedMate && (
-          <button type="button" className="button coach__mate" onClick={() => onShowLine(`Mat en ${explanation.allowedMate!.moves}`, viewPly, explanation.allowedMate!.line)}>
-            <Play size={16} /> Voir le mat
-          </button>
-        )}
-        {explanation.missedMate && best && (
-          <button type="button" className="button coach__best" onClick={() => onShowLine(`Mat en ${explanation.missedMate!.moves}`, ply, best)}>
-            <Play size={16} /> Voir le mat manqué
-          </button>
-        )}
-        {bad && !explanation.missedMate && best && (
-          <button type="button" className="button coach__best" onClick={() => onShowLine('Meilleur coup', ply, best)}>
-            <Play size={16} /> Meilleur coup
-          </button>
-        )}
-        {bad && !explanation.allowedMate && reply && (
-          <button type="button" className="button" onClick={() => onShowLine('La punition', viewPly, reply)}>
-            <Play size={16} /> La punition
-          </button>
-        )}
-      </div>
-      <Choices title="Les meilleurs choix" fen={fenBefore} position={before} played={move.uci} startPly={ply} onShowLine={onShowLine} />
     </section>
   );
 }
@@ -341,34 +487,42 @@ function Coach({ game, review, onShowLine }: CoachProps) {
 interface ChoicesProps {
   title: string;
   fen: string;
-  position: GameReview['positions'][number];
+  position: ReviewedPosition;
   played: string | undefined;
-  startPly: number;
+  origin: Origin;
+  onTry: ReviewPanelProps['onTry'];
   onShowLine: ReviewPanelProps['onShowLine'];
 }
 
-function Choices({ title, fen, position, played, startPly, onShowLine }: ChoicesProps) {
+/** Meilleurs coups d'une position : un clic joue le coup seul, ou rejoue le mat en entier. */
+function Choices({ title, fen, position, played, origin, onTry, onShowLine }: ChoicesProps) {
   if (!position.choices.length) return null;
   return (
     <div className="choices">
       <p className="choices__title">{title}</p>
       <ol>
         {position.choices.map((choice) => {
-          const sans = variationSan(fen, choice.moves.slice(0, 6));
-          const mate = choice.verdict.kind === 'mate';
+          const mate = endsInMate(fen, choice);
+          const sans = variationSan(fen, mate ? choice.moves.slice(0, 7) : choice.moves.slice(0, 1));
           return (
             <li key={choice.moves[0]}>
               <button
                 type="button"
-                onClick={() => onShowLine(mate ? `Mat en ${Math.abs(choice.verdict.kind === 'mate' ? choice.verdict.value : 0)}` : 'Variante', startPly, choice)}
+                title={mate ? 'Rejouer le mat' : 'Jouer ce coup'}
+                onClick={() => (mate ? onShowLine(mateTitle(choice), origin, choice) : onTry(origin, choice.moves[0]!))}
               >
                 <VerdictChip verdict={choice.verdict} />
                 <span className="choices__line">
                   <strong>
                     <San san={sans[0]!} />
-                  </strong>{' '}
-                  {sans.slice(1).map(frenchSan).join(' ')}
-                  {choice.moves.length > 6 && ' …'}
+                  </strong>
+                  {mate && (
+                    <>
+                      {' '}
+                      {sans.slice(1).map(frenchSan).join(' ')}
+                      {choice.moves.length > 7 && ' …'}
+                    </>
+                  )}
                 </span>
                 {choice.moves[0] === played && <span className="choices__played">joué</span>}
               </button>

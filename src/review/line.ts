@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { START_FEN } from '../chess/board';
 import { toPlayedMove } from '../game/store';
 import type { PlayedMove } from '../game/types';
 import type { Verdict } from '../engine/score';
@@ -7,7 +8,9 @@ import type { Variation } from './types';
 /** Variante affichée sur l'échiquier, coup par coup, à la place de la partie. */
 export interface LineView {
   title: string;
-  /** Position de départ de la variante, après `startPly` coups de la partie. */
+  /** Coups qui mènent à la position de départ : la partie, puis éventuellement une variante essayée. */
+  base: PlayedMove[];
+  /** Coup de la partie le plus proche, pour situer la variante sur la courbe. */
   startPly: number;
   startFen: string;
   frames: PlayedMove[];
@@ -18,10 +21,16 @@ export interface LineView {
   mates: boolean;
 }
 
-export function openLine(title: string, startPly: number, startFen: string, variation: Variation): LineView {
+export function openLine(
+  title: string,
+  base: readonly PlayedMove[],
+  startPly: number,
+  variation: Variation,
+  startFen = base.at(-1)?.fen ?? START_FEN,
+): LineView {
   const chess = new Chess(startFen);
   const frames = variation.moves.map((uci) => toPlayedMove(chess.move(uci), chess.isCheck()));
-  return { title, startPly, startFen, frames, verdict: variation.verdict, step: 0, mates: chess.isCheckmate() };
+  return { title, base: [...base], startPly, startFen, frames, verdict: variation.verdict, step: 0, mates: chess.isCheckmate() };
 }
 
 export const lineFen = (line: LineView): string => line.frames[line.step - 1]?.fen ?? line.startFen;

@@ -12,15 +12,20 @@ export function hashPosition(fen: string): number {
 }
 
 let positions: Promise<Set<number>> | undefined;
+let loaded: Set<number> | null = null;
 
 /** Positions connues de la théorie, chargées seulement au premier bilan. */
-function loadTheory(): Promise<Set<number>> {
+export function loadTheory(): Promise<Set<number>> {
   positions ??= import('./theory-data').then(({ default: data }) => {
     const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
-    return new Set(new Uint32Array(bytes.buffer));
+    loaded = new Set(new Uint32Array(bytes.buffer));
+    return loaded;
   });
   return positions;
 }
+
+/** Position connue de la théorie ? Faux tant que la base n'est pas chargée. */
+export const isTheory = (fen: string): boolean => loaded?.has(hashPosition(fen)) ?? false;
 
 /** Nombre de demi-coups, depuis le début, qui suivent la théorie. `fens` : positions après chaque coup. */
 export async function countTheoryPlies(fens: readonly string[]): Promise<number> {
