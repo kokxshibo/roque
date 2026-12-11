@@ -1,0 +1,143 @@
+.player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: var(--board);
+  height: var(--bar);
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: var(--radius-small);
+}
+
+.avatar--player {
+  background: var(--raised);
+  color: var(--ink-soft);
+}
+
+.player__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.player__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.player__detail {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.player__thinking {
+  display: inline-flex;
+  gap: 4px;
+  animation: fade-in 200ms ease-out;
+}
+
+.player__thinking i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: thinking 1s ease-in-out infinite;
+}
+
+.player__thinking i:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.player__thinking i:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+@keyframes thinking {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.captures {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  transition: height 200ms ease-out;
+}
+
+/* Sans prise, le nom se recentre sur le portrait. */
+.captures:empty {
+  height: 0;
+}
+
+.captures__piece {
+  width: 19px;
+  height: 19px;
+  margin-left: -11px;
+  animation: piece-in 200ms ease-out;
+}
+
+.captures__piece[data-first] {
+  margin-left: -2px;
+}
+
+/* Les pièces noires se détachent mal d'un fond sombre à cette taille. */
+.captures .piece-art--b {
+  --fill: light-dark(#3b4b54, #61747e);
+  --line: light-dark(#10191d, #a9bcc5);
+}
+
+.captures__lead {
+  margin-left: 6px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 92px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  color: var(--ink-soft);
+  font: 600 20px/1 var(--font-ui);
+  transition: background 200ms, color 200ms;
+}
+
+.clock [data-digit] {
+  width: 0.64em;
+  text-align: center;
+}
+
+.clock[data-running] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.clock[data-low] {
+  color: var(--danger);
+}
+
+.clock[data-running][data-low] {
+  background: #d63a2c;
+  color: #ffffff;
+}

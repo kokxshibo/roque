@@ -1,0 +1,148 @@
+.level__card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 14px;
+}
+
+.level__portrait {
+  animation: portrait-in 260ms cubic-bezier(0.3, 0, 0.3, 1.5);
+}
+
+.level__portrait .avatar {
+  border-radius: 14px;
+}
+
+.level__name {
+  font: 600 18px/1.2 var(--font-display);
+  color: var(--ink-soft);
+}
+
+.level__elo {
+  font: 700 46px/1.05 var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.level__elo span {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+
+.level__description {
+  grid-column: 1 / -1;
+  min-height: 2.9em;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.level__ladder {
+  display: grid;
+  grid-template-columns: repeat(var(--count), 1fr);
+  margin-top: 8px;
+}
+
+.level__step {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 2px;
+  border-radius: var(--radius-small);
+  color: var(--ink-soft);
+  opacity: 0.55;
+  transition: opacity 160ms, color 160ms, transform 220ms cubic-bezier(0.3, 0, 0.3, 1.5);
+}
+
+.level__step:hover {
+  opacity: 1;
+}
+
+.level__step[data-active] {
+  color: var(--tint);
+  opacity: 1;
+  transform: translateY(-3px) scale(1.18);
+}
+
+/* La course du curseur va du centre du premier portrait au centre du dernier. */
+.level__slider {
+  --thumb: 26px;
+  display: block;
+  width: calc(100% - 100% / var(--count) + var(--thumb));
+  height: 40px;
+  margin: 0 auto;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.level__slider:focus-visible {
+  outline: none;
+}
+
+.level__slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+    to right,
+    var(--accent) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill)),
+    var(--raised) 0
+  );
+}
+
+.level__slider::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--raised);
+}
+
+.level__slider::-moz-range-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.level__slider::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -9px;
+  border: 5px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+  transition: transform 140ms;
+}
+
+.level__slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 5px solid var(--accent);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+
+.level__slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.level__slider:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.level__slider:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@keyframes portrait-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8) rotate(-4deg);
+  }
+}

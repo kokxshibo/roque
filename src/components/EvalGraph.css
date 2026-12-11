@@ -1,0 +1,74 @@
+.graph {
+  position: relative;
+  margin: 0;
+}
+
+.graph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.graph__black {
+  fill: light-dark(#34444d, #2a3a43);
+}
+
+.graph__white {
+  fill: light-dark(#ffffff, #e8eef0);
+}
+
+.graph__middle {
+  stroke: #8a9ba3;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph__cursor {
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph__marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.graph__dot,
+.graph__now {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--grade);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+}
+
+.graph__now {
+  width: 11px;
+  height: 11px;
+  background: var(--accent);
+  transition: left 160ms ease-out, top 160ms ease-out;
+}
+
+.graph__tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.graph__tip b {
+  margin-left: 4px;
+}

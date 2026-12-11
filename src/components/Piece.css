@@ -1,0 +1,29 @@
+.piece-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.piece-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.piece-art--w {
+  --fill: #ffffff;
+  --line: #24343c;
+  --detail: #24343c;
+}
+
+.piece-art--b {
+  --fill: #3b4b54;
+  --line: #10191d;
+  --detail: #e4edf0;
+}
+
+.piece-art--mono {
+  --fill: currentColor;
+  --line: currentColor;
+  --detail: var(--surface);
+}

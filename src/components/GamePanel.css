@@ -1,0 +1,125 @@
+.game {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: rise-in 260ms ease-out;
+}
+
+.game__header h1 {
+  font-size: 22px;
+}
+
+.game__header p {
+  margin-top: 4px;
+  color: var(--ink-soft);
+}
+
+.game__header p::first-letter {
+  text-transform: uppercase;
+}
+
+.game__empty {
+  flex: 1;
+  color: var(--ink-soft);
+}
+
+.game__notice:empty {
+  display: none;
+}
+
+.game__notice p {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-weight: 500;
+  animation: rise-in 200ms ease-out;
+}
+
+.game__notice button {
+  margin-left: 8px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.game__navigation {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.game__actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  min-height: 62px;
+}
+
+.game__actions--confirm {
+  grid-template-columns: 1fr 1fr;
+  animation: fade-in 140ms ease-out;
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 62px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 140ms, opacity 140ms, transform 140ms;
+}
+
+.action svg {
+  width: 20px;
+  height: 20px;
+}
+
+.action:hover:enabled {
+  background: var(--raised-hover);
+}
+
+.action:active:enabled {
+  transform: scale(0.96);
+}
+
+.action:disabled {
+  opacity: 0.42;
+}
+
+.action[aria-busy] {
+  opacity: 1;
+}
+
+.action[aria-busy] svg {
+  animation: busy 700ms ease-in-out infinite alternate;
+}
+
+@keyframes busy {
+  from {
+    opacity: 0.3;
+  }
+}
+
+.game__over {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.game__over[data-review] .button:last-child {
+  grid-column: 1 / -1;
+}
+
+.game__over .button--primary {
+  grid-column: 1 / -1;
+  min-height: 52px;
+  font-size: 16px;
+}

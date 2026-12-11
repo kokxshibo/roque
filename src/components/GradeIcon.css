@@ -1,0 +1,30 @@
+/* Couleurs des notes, proches de celles de chess.com pour qu'on s'y retrouve. */
+[data-grade='brilliant'] { --grade: #1aa39a; --grade-ink: #ffffff; }
+[data-grade='great'] { --grade: #4a82b8; --grade-ink: #ffffff; }
+[data-grade='best'] { --grade: #5f9e3c; --grade-ink: #ffffff; }
+[data-grade='excellent'] { --grade: #5f9e3c; --grade-ink: #ffffff; }
+[data-grade='good'] { --grade: #7e9c62; --grade-ink: #ffffff; }
+[data-grade='book'] { --grade: #a07a52; --grade-ink: #ffffff; }
+[data-grade='forced'] { --grade: #7d8e97; --grade-ink: #ffffff; }
+[data-grade='inaccuracy'] { --grade: #e3ad20; --grade-ink: #1b1404; }
+[data-grade='mistake'] { --grade: #e9822f; --grade-ink: #1b1404; }
+[data-grade='miss'] { --grade: #df5656; --grade-ink: #ffffff; }
+[data-grade='blunder'] { --grade: #c93626; --grade-ink: #ffffff; }
+
+.grade-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--grade);
+  color: var(--grade-ink);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+.grade-icon svg {
+  width: 62%;
+  height: 62%;
+}

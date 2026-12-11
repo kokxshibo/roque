@@ -1,0 +1,7 @@
+node_modules
+dist
+.vercel
+.claude
+*.local
+*.log
+.DS_Store

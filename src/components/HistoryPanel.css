@@ -1,0 +1,82 @@
+.history {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: rise-in 260ms ease-out;
+}
+
+.history__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.history__list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--radius);
+  text-align: left;
+  transition: background 120ms;
+}
+
+.history__list button:hover {
+  background: var(--raised);
+}
+
+.history__main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.history__outcome {
+  font-weight: 700;
+}
+
+.history__outcome::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+.history__outcome[data-outcome='win']::before {
+  background: #5f9e3c;
+}
+
+.history__outcome[data-outcome='loss']::before {
+  background: #c93626;
+}
+
+.history__detail,
+.history__side span {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history__side {
+  display: grid;
+  justify-items: end;
+}
+
+.history__side strong {
+  font: 700 16px/1.2 var(--font-display);
+}
+
+.history__empty {
+  color: var(--ink-soft);
+}

@@ -1,0 +1,76 @@
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces : un bleu pétrole désaturé, dérivé de l'échiquier par défaut. */
+  --bg: light-dark(#d9e3e7, #10191e);
+  --surface: light-dark(#f6f9fa, #19262d);
+  --raised: light-dark(#e5ecef, #24343d);
+  --raised-hover: light-dark(#d8e2e6, #2e414b);
+  --line: light-dark(#c8d4d9, #2b3d47);
+  --ink: light-dark(#12222a, #e9f0f2);
+  --ink-soft: light-dark(#4a5f69, #9db1bb);
+
+  /* L'accent est la couleur du dernier coup joué. */
+  --accent: #f5b93f;
+  --accent-hover: #ffc957;
+  --accent-ink: #251b05;
+  --danger: light-dark(#b3261e, #ff8f80);
+
+  --mark-last: rgb(245 185 63 / 0.5);
+  --mark-selected: rgb(245 185 63 / 0.72);
+  --mark-premove: rgb(214 84 66 / 0.6);
+  --mark-target: rgb(12 26 33 / 0.24);
+  --arrow-hint: rgb(34 164 112 / 0.85);
+  --arrow-user: rgb(240 146 30 / 0.85);
+
+  --font-ui: 'Onest Variable', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Onest Variable', system-ui, sans-serif;
+
+  --move-duration: 230ms;
+  --radius: 10px;
+  --radius-small: 7px;
+  --board-radius: 6px;
+}
+
+[data-appearance='light'] {
+  color-scheme: light;
+}
+
+[data-appearance='dark'] {
+  color-scheme: dark;
+}
+
+[data-board='petrole'] {
+  --square-light: #dfe9ec;
+  --square-dark: #5f8b9c;
+}
+
+[data-board='tournoi'] {
+  --square-light: #ecefd6;
+  --square-dark: #6f9459;
+}
+
+[data-board='noyer'] {
+  --square-light: #eddcbf;
+  --square-dark: #ad7d55;
+}
+
+[data-board='ardoise'] {
+  --square-light: #d8dbe1;
+  --square-dark: #7b8294;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --move-duration: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}

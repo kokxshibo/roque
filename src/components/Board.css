@@ -1,0 +1,360 @@
+.board {
+  position: relative;
+  width: var(--board);
+  height: var(--board);
+  border-radius: var(--board-radius);
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%) 0 0 / 25% 25%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y;
+}
+
+.board[data-interactive] {
+  touch-action: none;
+}
+
+.board:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* --- Coordonnées --------------------------------------------------------- */
+
+.board__coordinates {
+  position: absolute;
+  inset: 0;
+  font-size: calc(var(--board) / 8 * 0.17);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.board__file,
+.board__rank {
+  position: absolute;
+  color: var(--square-dark);
+}
+
+.board__file[data-dark],
+.board__rank[data-dark] {
+  color: var(--square-light);
+}
+
+.board__file {
+  bottom: 4%;
+  bottom: calc(var(--board) / 8 * 0.06);
+  width: 12.5%;
+  padding-right: calc(var(--board) / 8 * 0.07);
+  text-align: right;
+}
+
+.board__rank {
+  left: calc(var(--board) / 8 * 0.06);
+  padding-top: calc(var(--board) / 8 * 0.06);
+}
+
+/* --- Cases mises en valeur ------------------------------------------------ */
+
+.board__mark,
+.board__piece,
+.board__target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 12.5%;
+}
+
+.board__mark {
+  animation: fade-in 140ms ease-out;
+}
+
+.board__mark--last {
+  background: var(--mark-last);
+}
+
+/* En relecture, la case prend la couleur de la note du coup. */
+.board__mark--last[data-grade] {
+  background: color-mix(in srgb, var(--grade) 52%, transparent);
+}
+
+.board__badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 12.5%;
+  height: 12.5%;
+  pointer-events: none;
+}
+
+.board__badge .grade-icon {
+  position: absolute;
+  top: 3%;
+  right: 3%;
+  width: 36% !important;
+  height: 36% !important;
+  font-size: calc(var(--board) / 8 * 0.17) !important;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  animation: badge-in 300ms cubic-bezier(0.3, 0, 0.3, 1.6) calc(var(--move-duration) * 0.7) backwards;
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+.board__mark--selected {
+  background: var(--mark-selected);
+}
+
+.board__mark--premove {
+  background: var(--mark-premove);
+}
+
+.board__mark--circle {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 calc(var(--board) / 8 * 0.07) var(--arrow-user);
+}
+
+.board__mark--hover {
+  box-shadow: inset 0 0 0 calc(var(--board) / 8 * 0.055) rgb(255 255 255 / 0.8);
+  animation: none;
+}
+
+.board__mark--cursor {
+  z-index: 5;
+  box-shadow: inset 0 0 0 calc(var(--board) / 8 * 0.06) var(--accent);
+  animation: none;
+}
+
+.board__mark--check {
+  background: radial-gradient(circle, rgb(235 52 40 / 0.95) 12%, rgb(235 52 40 / 0.6) 45%, transparent 72%);
+  animation: check-pulse 420ms ease-out;
+}
+
+/* --- Pièces --------------------------------------------------------------- */
+
+.board__piece {
+  z-index: 1;
+  transition: transform var(--move-duration) cubic-bezier(0.35, 0.25, 0.2, 1);
+  will-change: transform;
+}
+
+.board__piece--raised {
+  z-index: 2;
+}
+
+.board__piece--grabbable {
+  cursor: grab;
+}
+
+.board__body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 3%;
+  animation: piece-in 200ms ease-out;
+  transition: transform 140ms ease-out, filter 140ms ease-out;
+}
+
+.board__piece[data-dragging] {
+  z-index: 4;
+  cursor: grabbing;
+  transition: none;
+}
+
+.board__piece[data-dragging] .board__body {
+  transform: scale(1.12);
+  filter: drop-shadow(0 6px 5px rgb(0 0 0 / 0.35));
+}
+
+/* Au doigt, la pièce se décale vers le haut pour rester visible. */
+.board__piece[data-dragging='touch'] .board__body {
+  transform: translateY(-55%) scale(1.6);
+}
+
+/* Une pièce prise ne disparaît qu'une fois rejointe par celle qui la capture. */
+.board__piece--leaving {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.board__piece--leaving .board__body {
+  animation: piece-out 110ms ease-in calc(var(--move-duration) * 0.45) both;
+}
+
+/* Le roi battu se couche. */
+.board__piece--fallen .board__body {
+  transform: rotate(90deg) translateX(8%);
+  transform-origin: 50% 55%;
+  transition: transform 620ms cubic-bezier(0.5, 0, 0.35, 1.35) 260ms;
+}
+
+.board__pawn {
+  position: absolute;
+  inset: 3%;
+  animation: fade-out 90ms linear calc(var(--move-duration) * 0.8) both;
+}
+
+.board__promoted {
+  animation: promote 260ms cubic-bezier(0.3, 0, 0.3, 1.4) calc(var(--move-duration) * 0.8) both;
+}
+
+/* --- Coups possibles ------------------------------------------------------ */
+
+.board__target {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.board__target::after {
+  content: '';
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: var(--mark-target);
+  animation: target-in 130ms ease-out;
+}
+
+.board__target--capture {
+  z-index: 0;
+}
+
+.board__target--capture::after {
+  inset: 3%;
+  background: none;
+  border: calc(var(--board) / 8 * 0.085) solid var(--mark-target);
+}
+
+/* --- Flèches -------------------------------------------------------------- */
+
+.board__arrows {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.arrow {
+  animation: fade-in 140ms ease-out;
+}
+
+.arrow--hint {
+  fill: var(--arrow-hint);
+}
+
+.arrow--user {
+  fill: var(--arrow-user);
+}
+
+.arrow--best {
+  fill: rgb(95 158 60 / 0.88);
+}
+
+.arrow--threat {
+  fill: rgb(201 54 38 / 0.8);
+}
+
+/* --- Promotion ------------------------------------------------------------ */
+
+.promotion {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: rgb(8 14 18 / 0.5);
+  animation: fade-in 140ms ease-out;
+}
+
+.promotion__choices {
+  position: absolute;
+  width: 12.5%;
+  background: #f5f9fa;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+}
+
+.promotion__choices[data-from='top'] {
+  top: 0;
+  border-radius: 0 0 8px 8px;
+  animation: unroll-down 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.promotion__choices[data-from='bottom'] {
+  bottom: 0;
+  border-radius: 8px 8px 0 0;
+  animation: unroll-up 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.promotion__choices button {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 6%;
+  border-radius: 0;
+  transition: background 120ms;
+}
+
+.promotion__choices button:hover,
+.promotion__choices button:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+
+@keyframes piece-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes piece-out {
+  to {
+    opacity: 0;
+    transform: scale(0.86);
+    visibility: hidden;
+  }
+}
+
+@keyframes promote {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+@keyframes target-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes check-pulse {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+@keyframes unroll-down {
+  from {
+    clip-path: inset(0 0 75% 0);
+  }
+  to {
+    clip-path: inset(0 -40px -40px -40px);
+  }
+}
+
+@keyframes unroll-up {
+  from {
+    clip-path: inset(75% 0 0 0);
+  }
+  to {
+    clip-path: inset(-40px -40px 0 -40px);
+  }
+}
