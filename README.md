@@ -3,7 +3,11 @@
 Jouer aux échecs contre l'ordinateur, du débutant (250 Elo) au niveau maximum de Stockfish.
 Tout tourne dans le navigateur : pas de serveur, pas de compte.
 
-## Lancer
+**Jouer en ligne : [roque-seven.vercel.app](https://roque-seven.vercel.app)**
+
+## Lancer en local
+
+Il faut Node.js 24 (22.12 au minimum).
 
 ```bash
 npm install
@@ -70,6 +74,10 @@ il reçoit un bot et un analyste en paramètres, ce qui permet de le tester avec
   `npm run calibrate`, avec les niveaux bridés de Stockfish comme référence.
 
 Les Elo sont ceux de l'échelle de Stockfish. Ils ne correspondent pas exactement à un classement chess.com ou FIDE.
+
+## Mise en ligne
+
+Le projet est relié à Vercel : chaque push sur `main` redéploie le site. Les réglages sont dans `vercel.json`.
 
 ## Licences
 

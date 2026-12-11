@@ -6,7 +6,7 @@
   "description": "Jouer aux échecs contre l'ordinateur, du débutant au grand maître.",
   "license": "GPL-3.0-or-later",
   "engines": {
-    "node": ">=22.12"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "vite",
