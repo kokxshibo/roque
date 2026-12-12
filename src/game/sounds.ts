@@ -27,6 +27,11 @@ class SoundBoard {
     if (move.check) this.notes([880], 0, 0.11);
   }
 
+  /** Coup refusé : deux notes descendantes, discrètes. */
+  wrong(): void {
+    this.notes([330, 247], 0.11, 0.1);
+  }
+
   step(): void {
     this.knock(0, 0.45, 1500);
   }

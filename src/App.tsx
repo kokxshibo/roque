@@ -1,4 +1,4 @@
-import { Chess, type PieceSymbol, type Square } from 'chess.js';
+import type { PieceSymbol, Square } from 'chess.js';
 import { History } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { opposite, parsePieces, turnOf } from './chess/board';
@@ -7,11 +7,13 @@ import { premoveTargets } from './chess/premove';
 import type { ArrowKind } from './components/Arrow';
 import { Avatar, PlayerAvatar } from './components/Avatar';
 import { Board, type Movable, type Target } from './components/Board';
+import { freeMovable } from './components/movable';
 import { EvalBar } from './components/EvalBar';
 import { GamePanel } from './components/GamePanel';
 import { HistoryPanel } from './components/HistoryPanel';
 import { PieceSprite } from './components/Piece';
 import { PlayerBar } from './components/PlayerBar';
+import { PuzzleMode } from './components/PuzzleMode';
 import { ResultDialog } from './components/ResultDialog';
 import { ReviewPanel, type Origin, type ReviewView } from './components/ReviewPanel';
 import { Settings } from './components/Settings';
@@ -87,21 +89,6 @@ function reviewArrows(review: GameReview, grade: Grade | undefined, ply: number)
   ];
 }
 
-/** Pendant le bilan, chaque camp peut jouer à son tour pour essayer un coup. */
-function freeMovable(fen: string): Movable | null {
-  const chess = new Chess(fen);
-  if (chess.isGameOver()) return null;
-  const bySquare = new Map<Square, Target[]>();
-  for (const move of chess.moves({ verbose: true })) {
-    const targets = bySquare.get(move.from) ?? [];
-    if (!targets.some((target) => target.to === move.to)) {
-      targets.push({ to: move.to, capture: Boolean(move.captured), promotion: Boolean(move.promotion) });
-    }
-    bySquare.set(move.from, targets);
-  }
-  return { color: chess.turn(), mode: 'move', targets: (from) => bySquare.get(from) ?? [] };
-}
-
 /** Dernière évaluation connue le long de la variante, en attendant l'analyse du dernier coup. */
 function latestVerdict(
   review: GameReview,
@@ -134,6 +121,10 @@ export function App() {
   lineRef.current = line;
   const explorationRef = useRef(exploration);
   explorationRef.current = exploration;
+  /** Partie contre le bot, ou mini-jeu des mats en 1. */
+  const [mode, setMode] = useState<'play' | 'puzzles'>('play');
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
   const { phase, playerColor, moves, viewPly, result, setup } = game;
   const panel: PanelView = chosenPanel === 'review' && reviewFor !== game.id ? 'game' : chosenPanel;
@@ -297,6 +288,7 @@ export function App() {
       const target = event.target as HTMLElement;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (target.closest('input, [role="dialog"], [popover]')) return;
+      if (modeRef.current === 'puzzles') return;
       const current = lineRef.current;
       if (current) {
         const steps: Record<string, number> = {
@@ -436,7 +428,11 @@ export function App() {
   }
 
   return (
-    <div className="app" data-phase={phase} data-eval={showEval ? '' : undefined}>
+    <div
+      className="app"
+      data-phase={mode === 'puzzles' ? 'puzzles' : phase}
+      data-eval={mode === 'play' && showEval ? '' : undefined}
+    >
       <PieceSprite />
 
       <header className="masthead">
@@ -444,10 +440,25 @@ export function App() {
           <svg viewBox="0 0 45 45" aria-hidden="true">
             <use href="#piece-br" />
           </svg>
-          Roque
+          <span className="wordmark__name">Roque</span>
         </span>
+        <nav className="modes" aria-label="Mode de jeu">
+          <button type="button" aria-pressed={mode === 'play'} onClick={() => setMode('play')}>
+            Partie
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'puzzles'}
+            // Une pendule qui tourne ne s'arrête pas : on termine d'abord la partie.
+            disabled={phase === 'playing' && setup.time !== null}
+            title={phase === 'playing' && setup.time !== null ? 'Termine d’abord ta partie avec pendule' : undefined}
+            onClick={() => setMode('puzzles')}
+          >
+            Mat en 1
+          </button>
+        </nav>
         <div className="masthead__tools">
-          {phase !== 'playing' && (
+          {mode === 'play' && phase !== 'playing' && (
             <button
               type="button"
               className="icon-button"
@@ -466,56 +477,62 @@ export function App() {
         </div>
       </header>
 
-      <main className="stage">
-        {bars[0]}
-        <div className="stage__board">
-          {showEval && <EvalBar verdict={verdict} orientation={orientation} />}
-          <div className="stage__frame">
-            <Board
-              fen={fen}
-              orientation={orientation}
-              lastMove={lastMove}
-              checkedKing={checkedKing}
-              fallenKing={live && !line && !tried && result?.winner ? opposite(result.winner) : null}
-              movable={line ? null : reviewing ? reviewMovable : movable}
-              premove={live ? game.premove : null}
-              arrows={arrows}
-              grade={
-                !reviewing || line ? null : tried ? (tried.step > 0 ? (triedGrade ?? null) : null) : viewPly > 0 ? review.grades[viewPly - 1] : null
-              }
-              showTargets={preferences.legalMoves}
-              onMove={(from, to, promotion) => {
-                if (reviewing) {
-                  const move = playSquares(fen, from, to, promotion as PieceSymbol | undefined);
-                  if (move) tryMove(move);
-                } else if (isPlayerTurn(game)) store.play(from, to, promotion);
-                else store.setPremove(from, to);
-              }}
-              onCancelPremove={() => store.cancelPremove()}
-              onIdlePress={() => {
-                if (!reviewing && !line) store.goTo(moves.length);
-              }}
-            />
-            {result && resultSeenFor !== game.id && (
-              <ResultDialog
-                result={result}
-                playerColor={playerColor}
-                elo={setup.elo}
-                onReview={canReview ? openReview : undefined}
-                onRematch={() => store.rematch()}
-                onNewGame={() => store.openSetup()}
-                onClose={() => setResultSeenFor(game.id)}
-              />
-            )}
-          </div>
-        </div>
-        {bars[1]}
-      </main>
+      {mode === 'puzzles' ? (
+        <PuzzleMode preferences={preferences} />
+      ) : (
+        <>
+          <main className="stage">
+            {bars[0]}
+            <div className="stage__board">
+              {showEval && <EvalBar verdict={verdict} orientation={orientation} />}
+              <div className="stage__frame">
+                <Board
+                  fen={fen}
+                  orientation={orientation}
+                  lastMove={lastMove}
+                  checkedKing={checkedKing}
+                  fallenKing={live && !line && !tried && result?.winner ? opposite(result.winner) : null}
+                  movable={line ? null : reviewing ? reviewMovable : movable}
+                  premove={live ? game.premove : null}
+                  arrows={arrows}
+                  grade={
+                    !reviewing || line ? null : tried ? (tried.step > 0 ? (triedGrade ?? null) : null) : viewPly > 0 ? review.grades[viewPly - 1] : null
+                  }
+                  showTargets={preferences.legalMoves}
+                  onMove={(from, to, promotion) => {
+                    if (reviewing) {
+                      const move = playSquares(fen, from, to, promotion as PieceSymbol | undefined);
+                      if (move) tryMove(move);
+                    } else if (isPlayerTurn(game)) store.play(from, to, promotion);
+                    else store.setPremove(from, to);
+                  }}
+                  onCancelPremove={() => store.cancelPremove()}
+                  onIdlePress={() => {
+                    if (!reviewing && !line) store.goTo(moves.length);
+                  }}
+                />
+                {result && resultSeenFor !== game.id && (
+                  <ResultDialog
+                    result={result}
+                    playerColor={playerColor}
+                    elo={setup.elo}
+                    onReview={canReview ? openReview : undefined}
+                    onRematch={() => store.rematch()}
+                    onNewGame={() => store.openSetup()}
+                    onClose={() => setResultSeenFor(game.id)}
+                  />
+                )}
+              </div>
+            </div>
+            {bars[1]}
+          </main>
 
-      <aside className="panel">{panelContent}</aside>
+          <aside className="panel">{panelContent}</aside>
+        </>
+      )}
 
       <p className="visually-hidden" aria-live="polite">
-        {live && !line && lastMove && `${lastMove.color === playerColor ? 'Toi' : opponent.name} : ${speakMove(lastMove)}`}
+        {mode === 'play' && live && !line && lastMove && `${lastMove.color === playerColor ? 'Toi' : opponent.name} : ${speakMove(lastMove)}`}
       </p>
     </div>
   );

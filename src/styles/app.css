@@ -332,6 +332,53 @@
   gap: 4px;
 }
 
+/* Sur les plus petits écrans, le logo seul laisse la place aux onglets et aux réglages. */
+@media (max-width: 420px) {
+  .wordmark__name {
+    display: none;
+  }
+
+  .modes {
+    margin-right: 4px;
+  }
+}
+
+/* Bascule entre la partie et le mini-jeu. */
+.modes {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: 8px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.modes button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 140ms, color 140ms;
+}
+
+.modes button:hover:enabled {
+  color: var(--ink);
+}
+
+.modes button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.modes button:disabled {
+  opacity: 0.4;
+}
+
 .masthead__tools [aria-pressed='true'] {
   background: var(--raised);
   color: var(--ink);

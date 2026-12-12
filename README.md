@@ -53,6 +53,22 @@ Les seuils des notes sont ceux publiés par chess.com (chances de gain perdues),
 et les coups théoriques viennent des ouvertures de Lichess (domaine public). Pour régénérer cette base :
 `node scripts/build-theory.mjs`.
 
+## Mat en 1
+
+L'onglet **Mat en 1** propose 400 problèmes, en quatre paliers de 100 (facile, moyen, difficile, expert), avec autant
+de positions où les blancs jouent que de positions où les noirs jouent.
+
+- Chaque position vient d'une partie jouée par les bots de l'application depuis la position initiale : elle est donc
+  atteignable, et le problème garde tous les coups qui y mènent. Le dernier coup adverse est rejoué au lancement.
+- Dans chaque position, **un seul** coup donne mat. Les tests vérifient les 400 problèmes un par un.
+- Un coup faux est expliqué : pas d'échec, pat, pièce qui peut être prise, roi qui s'échappe, échec paré.
+- La difficulté tient compte des fausses pistes (échecs qui ne matent pas), du nombre de coups possibles, de la pièce
+  qui mate, des coups discrets (sans prise), des échecs à la découverte, des promotions, du roque et de la prise en
+  passant. Les paliers sont des quarts de cette échelle.
+- Série en cours, record et progression par palier sont gardés dans le navigateur.
+
+Pour régénérer les problèmes (une quarantaine de minutes) : `node scripts/build-puzzles.mjs`.
+
 ## Organisation
 
 ```
@@ -62,6 +78,7 @@ src/
   engine/      client UCI, niveaux, choix du coup du bot, analyse
   game/        déroulement d'une partie (store), pendule, sauvegarde, historique, sons, PGN
   review/      bilan : analyse, notes, précision, explications, mats, théorie
+  puzzles/     mini-jeu « Mat en 1 » : problèmes, vérification des coups, progression
   components/  interface React
 public/engine/ Stockfish 19 « lite », version mono-thread
 ```

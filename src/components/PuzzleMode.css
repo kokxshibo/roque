@@ -1,0 +1,126 @@
+.puzzles {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: rise-in 260ms ease-out;
+}
+
+.puzzles__header {
+  display: grid;
+  gap: 14px;
+}
+
+.puzzles__title {
+  font-size: 22px;
+}
+
+/* Sur téléphone, le verdict et les boutons passent juste sous l'échiquier. */
+@media (max-width: 639px), (max-width: 899px) and (max-aspect-ratio: 1/1) {
+  .puzzles {
+    gap: 12px;
+  }
+
+  .puzzles__header {
+    order: 2;
+  }
+
+  .puzzles__title {
+    display: none;
+  }
+
+  .puzzles__note {
+    order: 3;
+  }
+
+  .puzzle-card {
+    min-height: 0;
+  }
+}
+
+.puzzles__count,
+.puzzles__note {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.puzzles__note {
+  margin-top: auto;
+  text-wrap: pretty;
+}
+
+.puzzles__state {
+  color: var(--ink-soft);
+}
+
+.puzzles__done {
+  display: grid;
+  gap: 10px;
+}
+
+.puzzle-card {
+  min-height: 112px;
+}
+
+.puzzle-card[data-state='solved'] {
+  box-shadow: inset 4px 0 0 #5f9e3c;
+}
+
+.puzzle-card[data-state='solved'] .coach__lead {
+  color: light-dark(#3d7a20, #8fd16a);
+}
+
+.puzzle-card[data-state='showing-miss'],
+.puzzle-card[data-state='retry'] {
+  box-shadow: inset 4px 0 0 #c93626;
+}
+
+.puzzle-card[data-state='revealed'] {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.puzzles__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+}
+
+.puzzles__actions .button--primary {
+  grid-column: 1 / 3;
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.puzzle-bar {
+  gap: 10px;
+}
+
+.puzzle-bar p {
+  flex: 1;
+  color: var(--ink-soft);
+}
+
+.puzzle-bar strong {
+  color: var(--ink);
+}
+
+.puzzle-bar__side {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 4px;
+  border-radius: var(--radius-small);
+  background: var(--square-dark);
+}
+
+.puzzle-bar__side[data-turn='b'] {
+  background: var(--square-light);
+}
+
+.puzzle-bar__id {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}

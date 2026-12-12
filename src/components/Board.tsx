@@ -36,6 +36,8 @@ interface BoardProps {
   arrows: readonly (SquarePair & { kind: ArrowKind })[];
   /** Note du dernier coup, affichée en pastille sur sa case d'arrivée. */
   grade?: Grade | null;
+  /** Case à signaler, pour un indice. */
+  hintSquare?: Square | null;
   showTargets: boolean;
   onMove: (from: Square, to: Square, promotion?: PieceSymbol) => void;
   onCancelPremove: () => void;
@@ -86,6 +88,7 @@ export function Board({
   premove,
   arrows,
   grade,
+  hintSquare,
   showTargets,
   onMove,
   onCancelPremove,
@@ -298,6 +301,7 @@ export function Board({
       {mark(premove?.from, 'premove')}
       {mark(premove?.to, 'premove')}
       {mark(checkedKing, 'check')}
+      {mark(hintSquare, 'hint')}
       {annotations.circles.map((square) => mark(square, 'circle'))}
       {hovered && targets.some(({ to }) => to === hovered) && mark(hovered, 'hover')}
       {mark(cursor, 'cursor')}
