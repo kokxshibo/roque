@@ -1,5 +1,6 @@
 import type { Color, PieceSymbol } from 'chess.js';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import type { PieceSet } from '../game/storage';
 import './Piece.css';
 
 /*
@@ -174,14 +175,35 @@ export function PieceSprite() {
   );
 }
 
+/** Jeu de pièces choisi dans les réglages, partagé par tous les échiquiers. */
+export const PieceSetContext = createContext<PieceSet>('roque');
+
+/** Chemin d'une pièce d'un jeu repris de Lichess, relatif à la page. */
+export const pieceImage = (set: PieceSet, color: Color, type: PieceSymbol) => `pieces/${set}/${color}${type.toUpperCase()}.svg`;
+
 interface PieceProps {
   type: PieceSymbol;
   /** `mono` suit la couleur du texte, pour les petites tailles. */
   color: Color | 'mono';
   className?: string;
+  /** Jeu imposé (aperçu dans les réglages) ; sinon celui des réglages. */
+  set?: PieceSet;
 }
 
-export function Piece({ type, color, className = '' }: PieceProps) {
+export function Piece({ type, color, className = '', set }: PieceProps) {
+  const chosen = useContext(PieceSetContext);
+  const pieceSet = set ?? chosen;
+  // Les figurines monochromes de la notation gardent le dessin de Roque, plus lisible en petit.
+  if (color !== 'mono' && pieceSet !== 'roque') {
+    return (
+      <img
+        className={`piece-art piece-art--image ${className}`}
+        src={pieceImage(pieceSet, color, type)}
+        alt=""
+        draggable={false}
+      />
+    );
+  }
   return (
     <svg className={`piece-art piece-art--${color} ${className}`} viewBox="0 0 45 45" aria-hidden="true">
       <use href={`#piece-${color === 'w' ? 'w' : 'b'}${type}`} />

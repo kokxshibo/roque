@@ -8,10 +8,38 @@ import type { GameReview, Grade, Variation } from './types';
 
 /** Comment désigner les deux camps dans les phrases. */
 export interface Speakers {
-  player: Color;
+  /** Camp du joueur, tutoyé ; nul pour une partie à deux, où l'on parle des blancs et des noirs. */
+  player: Color | null;
   /** Nom du bot. */
   opponent: string;
 }
+
+/** Un camp tel qu'il apparaît dans une phrase : « tu », « Nadia » ou « les noirs ». */
+interface Party {
+  you: boolean;
+  plural: boolean;
+  /** Sujet en début de phrase : « Nadia », « Les noirs ». */
+  subject: string;
+  /** « à Nadia », « aux noirs ». */
+  dative: string;
+  /** « de Nadia », « des noirs ». */
+  genitive: string;
+  /** Déterminant possessif : « sa », « leur » (ou « ta »). */
+  possessive: string;
+}
+
+function partyOf(color: Color, { player, opponent }: Speakers): Party {
+  if (player === color) return { you: true, plural: false, subject: 'Tu', dative: 'à toi', genitive: 'de toi', possessive: 'ta' };
+  if (player === null) {
+    const side = color === 'w' ? 'blancs' : 'noirs';
+    return { you: false, plural: true, subject: `Les ${side}`, dative: `aux ${side}`, genitive: `des ${side}`, possessive: 'leur' };
+  }
+  return { you: false, plural: false, subject: opponent, dative: `à ${opponent}`, genitive: `de ${opponent}`, possessive: 'sa' };
+}
+
+/** Accorde un verbe avec un camp : « tu pouvais », « Nadia pouvait », « les noirs pouvaient ». */
+const conjugate = (party: Party, forms: { you: string; one: string; many: string }) =>
+  party.you ? forms.you : party.plural ? forms.many : forms.one;
 
 export interface Explanation {
   grade: Grade;
@@ -121,6 +149,8 @@ export function explainMove({
   const before = review.positions[ply]!;
   const after = review.positions[ply + 1]!;
   const mine = move.color === speakers.player;
+  const mover = partyOf(move.color, speakers);
+  const other = partyOf(move.color === 'w' ? 'b' : 'w', speakers);
   const best = before.choices[0];
   const reply = after.choices[0];
   const bestSan = best ? variationSans(fenBefore, best.moves.slice(0, 1))[0]! : null;
@@ -153,14 +183,15 @@ export function explainMove({
     sentences.push(opening ? `Un coup connu de la théorie : ${opening}.` : 'Un coup connu de la théorie des ouvertures.');
   } else if (allowed !== null && reply) {
     const [first] = variationSans(move.fen, reply.moves.slice(0, 1));
-    const who = mine ? `à ${speakers.opponent}` : 'te';
+    const permits = other.you ? 'te permet' : `permet ${other.dative}`;
     sentences.push(
       allowed === 1
-        ? `Ce coup ${mine ? `permet à ${speakers.opponent}` : 'te permet'} de mater immédiatement avec ${first}.`
-        : `Ce coup ${mine ? `permet ${who}` : `${who} permet`} de mater en ${allowed} coups, à commencer par ${first}.`,
+        ? `Ce coup ${permits} de mater immédiatement avec ${first}.`
+        : `Ce coup ${permits} de mater en ${allowed} coups, à commencer par ${first}.`,
     );
   } else if (missed !== null && bestSan) {
-    const who = mine ? 'Tu pouvais' : `${speakers.opponent} pouvait`;
+    const could = conjugate(mover, { you: 'pouvais', one: 'pouvait', many: 'pouvaient' });
+    const who = `${mover.subject} ${could}`;
     sentences.push(
       missed === 1
         ? `${who} mater immédiatement avec ${bestSan}.`
@@ -168,12 +199,12 @@ export function explainMove({
     );
   } else if (isNegative(grade)) {
     sentences.push(
-      negativeReason({ move, before: before.verdict, after: after.verdict, mine, speakers, reply, bestSan, playedExchange, bestExchange }),
+      negativeReason({ move, before: before.verdict, after: after.verdict, mover, other, reply, bestSan, playedExchange, bestExchange }),
     );
   } else {
     const sacrifice = grade === 'brilliant' ? findSacrifice(fenBefore, move) : null;
     sentences.push(
-      positiveReason({ grade, move, after: after.verdict, mine, speakers, sacrifice, bestSan, bestExchange, best }),
+      positiveReason({ grade, move, after: after.verdict, mine, mover, sacrifice, bestSan, bestExchange, best }),
     );
   }
 
@@ -191,32 +222,32 @@ interface NegativeContext {
   move: PlayedMove;
   before: Verdict;
   after: Verdict;
-  mine: boolean;
-  speakers: Speakers;
+  mover: Party;
+  other: Party;
   reply: Variation | undefined;
   bestSan: string | null;
   playedExchange: Exchange | null;
   bestExchange: Exchange | null;
 }
 
-function negativeReason({ move, before, after, mine, speakers, reply, bestSan, playedExchange, bestExchange }: NegativeContext): string {
+function negativeReason({ move, before, after, mover, other, reply, bestSan, playedExchange, bestExchange }: NegativeContext): string {
   const netPlayed = playedExchange?.net ?? 0;
   const netBest = bestExchange?.net ?? 0;
   // Matériel perdu par rapport au meilleur coup, et confirmé par la suite prévue.
   if (playedExchange && reply && netPlayed <= -1 && netBest - netPlayed >= 1) {
     const [first] = variationSans(move.fen, reply.moves.slice(0, 1));
     const gain = describeGain({ won: playedExchange.lost, lost: playedExchange.won, promoted: playedExchange.conceded });
-    return mine
-      ? `Avec ${first}, ${speakers.opponent} gagne ${gain}.`
-      : `Tu pouvais répondre ${first} et gagner ${gain}.`;
+    return other.you
+      ? `Tu pouvais répondre ${first} et gagner ${gain}.`
+      : `Avec ${first}, ${other.subject.replace(/^Les /, 'les ')} ${conjugate(other, { you: 'gagnes', one: 'gagne', many: 'gagnent' })} ${gain}.`;
   }
   if (bestExchange && bestSan && netBest >= 1 && netBest - netPlayed >= 1) {
     const gain = describeGain(bestExchange);
-    return mine ? `${bestSan} te faisait gagner ${gain}.` : `${bestSan} faisait gagner ${gain} à ${speakers.opponent}.`;
+    return mover.you ? `${bestSan} te faisait gagner ${gain}.` : `${bestSan} faisait gagner ${gain} ${mover.dative}.`;
   }
   const from = standing(chanceFor(before, move.color));
   const to = standing(chanceFor(after, move.color));
-  const whose = mine ? 'Ta position' : `La position de ${speakers.opponent}`;
+  const whose = mover.you ? 'Ta position' : `La position ${mover.genitive}`;
   const instead = bestSan ? ` ${bestSan} était plus précis.` : '';
   return from === to
     ? `${whose} reste ${to}, mais perd du terrain.${instead}`
@@ -228,14 +259,14 @@ interface PositiveContext {
   move: PlayedMove;
   after: Verdict;
   mine: boolean;
-  speakers: Speakers;
+  mover: Party;
   sacrifice: PieceSymbol | null;
   bestSan: string | null;
   bestExchange: Exchange | null;
   best: Variation | undefined;
 }
 
-function positiveReason({ grade, move, after, mine, speakers, sacrifice, bestSan, bestExchange, best }: PositiveContext): string {
+function positiveReason({ grade, move, after, mine, mover, sacrifice, bestSan, bestExchange, best }: PositiveContext): string {
   // Compté depuis la position avant le coup, comme on annonce un mat : ce coup compris.
   const remaining = mateFor(after, move.color);
   const mate = remaining === null ? null : remaining + 1;
@@ -246,11 +277,10 @@ function positiveReason({ grade, move, after, mine, speakers, sacrifice, bestSan
       const offered = sacrifice
         ? describeGain({ won: [sacrifice], lost: move.captured ? [move.captured] : [], promoted: 0 })
         : 'une pièce';
-      const piece = offered.replace(/^la dame/, mine ? 'ta dame' : 'sa dame');
+      const piece = offered.replace(/^la dame/, `${mover.possessive} dame`);
       const outcome = standing(chanceFor(after, move.color));
-      return mine
-        ? `Tu sacrifies ${piece}, et ta position reste ${outcome} : le sacrifice est correct.${leadsToMate}`
-        : `${speakers.opponent} sacrifie ${piece}, et sa position reste ${outcome} : le sacrifice est correct.${leadsToMate}`;
+      const sacrifices = conjugate(mover, { you: 'sacrifies', one: 'sacrifie', many: 'sacrifient' });
+      return `${mover.subject} ${sacrifices} ${piece}, et ${mover.possessive} position reste ${outcome} : le sacrifice est correct.${leadsToMate}`;
     }
     case 'great':
       return `Le seul coup qui ${chanceFor(after, move.color) >= 0.57 ? 'garde l’avantage' : 'tient la position'} : les autres choix étaient nettement moins bons.${leadsToMate}`;

@@ -9,6 +9,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   Sparkles,
   Undo2,
   X,
@@ -20,14 +21,15 @@ import { findOpening } from '../chess/openings';
 import { describeReason } from '../chess/outcome';
 import { opponentFor } from '../engine/levels';
 import { formatVerdict, type Verdict } from '../engine/score';
-import { fenAt } from '../game/store';
+import { fenAt, isLocal } from '../game/store';
 import type { GameSnapshot, PlayedMove } from '../game/types';
 import { explainMove, GRADE_LABELS, variationSan, type Explanation } from '../review/explain';
 import type { BranchReview, Exploration } from '../review/explore';
 import type { LineView } from '../review/line';
 import type { ReviewState } from '../review/session';
 import { GRADES, type GameReview, type Grade, type ReviewedPosition, type Variation } from '../review/types';
-import { Avatar, PlayerAvatar } from './Avatar';
+import { Avatar, PlayerAvatar, SideAvatar } from './Avatar';
+import { sidesOf } from '../game/sides';
 import { EvalGraph } from './EvalGraph';
 import { GradeIcon } from './GradeIcon';
 import { MoveList } from './MoveList';
@@ -68,6 +70,8 @@ interface ReviewPanelProps {
   onRetry: () => void;
   onLeave: () => void;
   onFlip: () => void;
+  /** Ouvre la position affichée sur l'échiquier libre. */
+  onAnalyse: () => void;
 }
 
 export function ReviewPanel(props: ReviewPanelProps) {
@@ -127,7 +131,16 @@ const formatAccuracy = (value: number | null) => (value === null ? '–' : value
 
 function Summary({ game, review, onView, onGoTo }: ReviewPanelProps & { review: GameReview }) {
   const opponent = opponentFor(game.setup.elo);
+  const sides = sidesOf(game);
   const bot: Color = game.playerColor === 'w' ? 'b' : 'w';
+  const avatarOf = (color: Color) =>
+    sides.local ? (
+      <SideAvatar color={color} size={34} />
+    ) : color === game.playerColor ? (
+      <PlayerAvatar size={34} />
+    ) : (
+      <Avatar opponent={opponent} size={34} />
+    );
   const count = (grade: Grade, color: Color) =>
     review.grades.filter((g, i) => g === grade && game.moves[i]!.color === color).length;
   const rows = game.moves.some((_, i) => review.grades[i] === 'forced') ? [...TABLE, 'forced' as const] : TABLE;
@@ -144,7 +157,7 @@ function Summary({ game, review, onView, onGoTo }: ReviewPanelProps & { review: 
     <div className="review__body">
       {game.result && (
         <p className="review__result">
-          {outcomeTitle(game.result, game.playerColor)} {describeReason(game.result)}
+          {outcomeTitle(game.result, sides.local ? null : game.playerColor)} {describeReason(game.result)}
           {opening && <span> · {opening}</span>}
         </p>
       )}
@@ -160,12 +173,12 @@ function Summary({ game, review, onView, onGoTo }: ReviewPanelProps & { review: 
       />
       <div className="review__accuracy">
         <div className="review__side">
-          <PlayerAvatar size={34} />
-          <span>Toi</span>
+          {avatarOf(game.playerColor)}
+          <span>{sides.name(game.playerColor)}</span>
         </div>
         <div className="review__side review__side--bot">
-          <span>{opponent.name}</span>
-          <Avatar opponent={opponent} size={34} />
+          <span>{sides.name(bot)}</span>
+          {avatarOf(bot)}
         </div>
         <strong>{formatAccuracy(review.accuracy[game.playerColor])}</strong>
         <p>Précision</p>
@@ -175,9 +188,9 @@ function Summary({ game, review, onView, onGoTo }: ReviewPanelProps & { review: 
         <caption className="visually-hidden">Nombre de coups par catégorie</caption>
         <thead className="visually-hidden">
           <tr>
-            <th scope="col">Toi</th>
+            <th scope="col">{sides.name(game.playerColor)}</th>
             <th scope="col">Catégorie</th>
-            <th scope="col">{opponent.name}</th>
+            <th scope="col">{sides.name(bot)}</th>
           </tr>
         </thead>
         <tbody>
@@ -187,14 +200,22 @@ function Summary({ game, review, onView, onGoTo }: ReviewPanelProps & { review: 
             return (
               <tr key={grade} data-empty={mine + theirs === 0 ? '' : undefined}>
                 <td>
-                  <CountButton value={mine} label={`${GRADE_LABELS[grade].plural} : voir le premier`} onClick={() => jump(grade, game.playerColor)} />
+                  <CountButton
+                    value={mine}
+                    label={`${GRADE_LABELS[grade].plural} ${sides.local ? 'des blancs' : ''} : voir le premier`}
+                    onClick={() => jump(grade, game.playerColor)}
+                  />
                 </td>
                 <th scope="row">
                   <GradeIcon grade={grade} size={20} label={false} />
                   {GRADE_LABELS[grade].plural}
                 </th>
                 <td>
-                  <CountButton value={theirs} label={`${GRADE_LABELS[grade].plural} de ${opponent.name} : voir le premier`} onClick={() => jump(grade, bot)} />
+                  <CountButton
+                    value={theirs}
+                    label={`${GRADE_LABELS[grade].plural} ${sides.local ? 'des noirs' : `de ${opponent.name}`} : voir le premier`}
+                    onClick={() => jump(grade, bot)}
+                  />
                 </td>
               </tr>
             );
@@ -225,7 +246,7 @@ function CountButton({ value, label, onClick }: { value: number; label: string; 
 }
 
 function Moves(props: ReviewPanelProps & { review: GameReview }) {
-  const { game, review, line, exploration, branch, onGoTo, onView, onFlip } = props;
+  const { game, review, line, exploration, branch, onGoTo, onView, onFlip, onAnalyse } = props;
   const { viewPly, moves } = game;
   const last = moves.length;
   const nextKey = review.grades.findIndex((grade, i) => i + 1 > viewPly && KEY_MOMENTS.has(grade));
@@ -263,6 +284,9 @@ function Moves(props: ReviewPanelProps & { review: GameReview }) {
         <NavButton label="Retourner l’échiquier" onClick={onFlip}>
           <RefreshCw />
         </NavButton>
+        <NavButton label="Analyser cette position sur l’échiquier libre" onClick={onAnalyse}>
+          <Search />
+        </NavButton>
       </div>
       <div className="review__actions">
         <button type="button" className="button" onClick={() => onView('summary')}>
@@ -296,14 +320,14 @@ interface MoveCardProps {
   /** Origines des positions avant et après le coup, pour y essayer un autre coup. */
   originBefore: Origin;
   originAfter: Origin;
-  mine: boolean;
-  opponentName: string;
+  /** Qui a joué le coup : « Toi », « Nadia », « Blancs ». */
+  who: string;
   onTry: ReviewPanelProps['onTry'];
   onShowLine: ReviewPanelProps['onShowLine'];
 }
 
 /** Note, explication et pistes d'un coup, qu'il vienne de la partie ou d'une variante essayée. */
-function MoveCard({ move, explanation, before, after, fenBefore, originBefore, originAfter, mine, opponentName, onTry, onShowLine }: MoveCardProps) {
+function MoveCard({ move, explanation, before, after, fenBefore, originBefore, originAfter, who, onTry, onShowLine }: MoveCardProps) {
   const best = before.choices[0];
   const reply = after.choices[0];
   const flawed = FLAWED.has(explanation.grade);
@@ -312,7 +336,7 @@ function MoveCard({ move, explanation, before, after, fenBefore, originBefore, o
       <div className="coach__head">
         <GradeIcon grade={explanation.grade} size={30} />
         <p className="coach__lead">
-          <span className="coach__who">{mine ? 'Toi' : opponentName}</span>
+          <span className="coach__who">{who}</span>
           <San san={move.san} /> {explanation.verdict}
         </p>
         <VerdictChip verdict={after.verdict} />
@@ -348,8 +372,7 @@ function MoveCard({ move, explanation, before, after, fenBefore, originBefore, o
 const TRY_HINT = 'Joue un autre coup sur l’échiquier pour l’essayer : il sera noté en direct.';
 
 function Coach({ game, review, onTry, onShowLine }: ReviewPanelProps & { review: GameReview }) {
-  const { viewPly, moves, playerColor, setup } = game;
-  const opponent = opponentFor(setup.elo);
+  const { viewPly, moves } = game;
   const ply = viewPly - 1;
   const move = moves[ply];
   const fenBefore = fenAt(game, ply);
@@ -363,7 +386,7 @@ function Coach({ game, review, onTry, onShowLine }: ReviewPanelProps & { review:
       review,
       ply,
       opening: findOpening(moves.slice(0, viewPly).map((m) => m.fen)),
-      speakers: { player: playerColor, opponent: opponent.name },
+      speakers: sidesOf(game).speakers,
     });
   }, [move, review, ply]);
 
@@ -387,8 +410,7 @@ function Coach({ game, review, onTry, onShowLine }: ReviewPanelProps & { review:
         fenBefore={fenBefore}
         originBefore={{ ply }}
         originAfter={{ ply: viewPly }}
-        mine={move.color === playerColor}
-        opponentName={opponent.name}
+        who={sidesOf(game).name(move.color)}
         onTry={onTry}
         onShowLine={onShowLine}
       />
@@ -417,12 +439,14 @@ function ExploreCard(props: ReviewPanelProps & { review: GameReview; exploration
       review: branch.review,
       ply,
       opening: findOpening(branch.moves.slice(0, ply + 1).map((m) => m.fen)),
-      speakers: { player: playerColor, opponent: opponent.name },
+      speakers: sidesOf(game).speakers,
     });
   }, [move, grade, branch, ply]);
 
   const startFen = fenOf(startPly);
-  const whose = (color: Color) => (color === playerColor ? 'ton coup' : `le coup de ${opponent.name}`);
+  const local = isLocal(game);
+  const whose = (color: Color) =>
+    local ? `le coup des ${color === 'w' ? 'blancs' : 'noirs'}` : color === playerColor ? 'ton coup' : `le coup de ${opponent.name}`;
 
   return (
     <section className="coach coach--explore" data-grade={explanation?.grade} aria-live="polite">
@@ -452,7 +476,10 @@ function ExploreCard(props: ReviewPanelProps & { review: GameReview; exploration
         })}
       </ol>
       {step === 0 ? (
-        <p className="coach__reason">Joue un coup sur l’échiquier : il sera noté en direct, que ce soit le tien ou celui de {opponent.name}.</p>
+        <p className="coach__reason">
+          Joue un coup sur l’échiquier : il sera noté en direct,{' '}
+          {local ? 'pour les blancs comme pour les noirs.' : `que ce soit le tien ou celui de ${opponent.name}.`}
+        </p>
       ) : explanation && move ? (
         <MoveCard
           move={move}
@@ -462,8 +489,7 @@ function ExploreCard(props: ReviewPanelProps & { review: GameReview; exploration
           fenBefore={fenOf(ply)}
           originBefore={{ step: step - 1 }}
           originAfter={{ step }}
-          mine={move.color === playerColor}
-          opponentName={opponent.name}
+          who={sidesOf(game).name(move.color)}
           onTry={onTry}
           onShowLine={onShowLine}
         />
@@ -598,7 +624,7 @@ function moveNumber(fen: string, index: number): number {
   return Number(full ?? 1) + Math.floor((index + offset) / 2);
 }
 
-function VerdictChip({ verdict }: { verdict: Verdict }) {
+export function VerdictChip({ verdict }: { verdict: Verdict }) {
   const white = verdict.kind === 'mated' ? verdict.winner === 'w' : verdict.kind === 'drawn' ? true : verdict.value >= 0;
   return (
     <span className="verdict" data-side={white ? 'w' : 'b'}>
@@ -608,7 +634,7 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
 }
 
 /** Coup en notation anglaise, affiché avec des figurines. */
-function San({ san }: { san: string }) {
+export function San({ san }: { san: string }) {
   return (
     <span className="san" aria-label={frenchSan(san)}>
       {splitSan(san).map((part, i) =>

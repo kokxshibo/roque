@@ -1,9 +1,11 @@
 import type { Color, Square } from 'chess.js';
 import { Chess } from 'chess.js';
-import { ArrowRight, Eye, Lightbulb, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArrowRight, Eye, Lightbulb, RefreshCw, RotateCcw, Share2 } from 'lucide-react';
+import { share } from '../share';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { opposite, parsePieces, START_FEN } from '../chess/board';
 import { frenchSan } from '../chess/notation';
+import { profiles } from '../game/services';
 import { sounds } from '../game/sounds';
 import type { Preferences } from '../game/storage';
 import type { PlayedMove } from '../game/types';
@@ -28,7 +30,13 @@ function nextUnsolved(list: readonly Puzzle[], progress: PuzzleProgress, after?:
   return ordered.find((puzzle) => !progress.results[puzzle.id] && puzzle.id !== after) ?? null;
 }
 
-export function PuzzleMode({ preferences }: { preferences: Preferences }) {
+interface PuzzleModeProps {
+  preferences: Preferences;
+  /** Problème ouvert par un lien partagé. */
+  shared?: { id: string; key: number } | null;
+}
+
+export function PuzzleMode({ preferences, shared }: PuzzleModeProps) {
   const [catalog, setCatalog] = useState<Record<Tier, Puzzle[]> | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [progress, setProgress] = useState(loadProgress);
@@ -39,6 +47,15 @@ export function PuzzleMode({ preferences }: { preferences: Preferences }) {
     loadPuzzles().then(setCatalog, () => setLoadFailed(true));
   }, []);
   useEffect(() => saveProgress(progress), [progress]);
+  // Les succès du mini-jeu suivent la progression.
+  useEffect(() => {
+    if (!catalog) return;
+    profiles.recordPuzzles({
+      streak: progress.streak,
+      solved: Object.keys(progress.results).length,
+      completedTiers: TIERS.filter((tier) => catalog[tier].every((candidate) => progress.results[candidate.id])),
+    });
+  }, [catalog, progress]);
 
   const list = catalog?.[progress.tier] ?? [];
   const puzzle = list.find((candidate) => candidate.id === currentId) ?? null;
@@ -49,6 +66,15 @@ export function PuzzleMode({ preferences }: { preferences: Preferences }) {
     if (!catalog) return;
     setCurrentId((id) => (list.some((candidate) => candidate.id === id) ? id : (nextUnsolved(list, progress)?.id ?? null)));
   }, [catalog, progress.tier]);
+
+  // Un lien partagé ouvre directement son problème, même déjà fait.
+  useEffect(() => {
+    if (!catalog || !shared) return;
+    const tier = TIERS.find((candidate) => catalog[candidate].some((puzzle) => puzzle.id === shared.id));
+    if (!tier) return;
+    setProgress((current) => ({ ...current, tier }));
+    setCurrentId(shared.id);
+  }, [catalog, shared?.key]);
 
   const chooseTier = (tier: Tier) => {
     setProgress((current) => ({ ...current, tier }));
@@ -228,6 +254,18 @@ function PuzzleRound({ puzzle, number, header, progress, flipped, preferences, o
     play(solution);
   };
 
+  const [sharedLabel, setSharedLabel] = useState<string | null>(null);
+  const sharePuzzle = async () => {
+    const outcome = await share({ kind: 'puzzle', id: puzzle.id }, 'Trouve le mat en 1 sur Roque');
+    if (outcome !== 'failed') profiles.count('shares');
+    setSharedLabel(outcome === 'copied' ? 'Lien copié !' : outcome === 'shared' ? 'Lien partagé !' : 'Partage impossible');
+  };
+  useEffect(() => {
+    if (!sharedLabel) return;
+    const timer = setTimeout(() => setSharedLabel(null), 2200);
+    return () => clearTimeout(timer);
+  }, [sharedLabel]);
+
   const solving = phase === 'solving' || phase === 'retry';
   const over = phase === 'solved' || phase === 'revealed';
   const defender = opposite(setup.turn);
@@ -323,6 +361,9 @@ function PuzzleRound({ puzzle, number, header, progress, flipped, preferences, o
               <RefreshCw size={20} />
             </button>
           </div>
+          <button type="button" className="button puzzles__share" onClick={() => void sharePuzzle()}>
+            <Share2 size={17} /> {sharedLabel ?? 'Partager ce problème'}
+          </button>
           <p className="puzzles__note">
             Position tirée d’une partie jouée par les bots de Roque : elle peut donc arriver sur l’échiquier, et un seul
             coup y fait mat. L’indice montre la pièce à jouer ; s’aider ou se tromper interrompt la série.

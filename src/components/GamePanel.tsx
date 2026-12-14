@@ -8,6 +8,7 @@ import {
   Handshake,
   Lightbulb,
   RefreshCw,
+  Search,
   Sparkles,
   Undo2,
 } from 'lucide-react';
@@ -16,7 +17,8 @@ import { findOpening } from '../chess/openings';
 import { describeReason } from '../chess/outcome';
 import { opponentFor } from '../engine/levels';
 import { toPgn } from '../game/pgn';
-import { canOfferDraw, isPlayerTurn, takebackPlies, type GameStore } from '../game/store';
+import { canOfferDraw, isLocal, isPlayerTurn, liveFen, takebackPlies, type GameStore } from '../game/store';
+import { turnOf } from '../chess/board';
 import type { GameSnapshot } from '../game/types';
 import { MoveList } from './MoveList';
 import { outcomeTitle } from './ResultDialog';
@@ -28,9 +30,11 @@ interface GamePanelProps {
   onFlip: () => void;
   /** Ouvre le bilan ; absent si la partie est trop courte. */
   onReview?: () => void;
+  /** Ouvre la position affichée sur l'échiquier libre ; seulement une fois la partie finie. */
+  onAnalyse?: () => void;
 }
 
-export function GamePanel({ game, store, onFlip, onReview }: GamePanelProps) {
+export function GamePanel({ game, store, onFlip, onReview, onAnalyse }: GamePanelProps) {
   const { moves, viewPly, phase, result } = game;
   const opening = findOpening(moves.map((move) => move.fen));
   const last = moves.length;
@@ -38,7 +42,11 @@ export function GamePanel({ game, store, onFlip, onReview }: GamePanelProps) {
   return (
     <div className="game">
       <header className="game__header">
-        <h1>{result ? outcomeTitle(result, game.playerColor) : (opening ?? (last ? 'Partie en cours' : 'Nouvelle partie'))}</h1>
+        <h1>
+          {result
+            ? outcomeTitle(result, isLocal(game) ? null : game.playerColor)
+            : (opening ?? (last ? 'Partie en cours' : 'Nouvelle partie'))}
+        </h1>
         {result && (
           <p>
             {describeReason(result)}
@@ -51,7 +59,11 @@ export function GamePanel({ game, store, onFlip, onReview }: GamePanelProps) {
         <MoveList moves={moves} viewPly={viewPly} onGoTo={(ply) => store.goTo(ply)} />
       ) : (
         <p className="game__empty">
-          {game.playerColor === 'w' ? 'À toi de jouer le premier coup.' : 'Les blancs ouvrent la partie.'}
+          {isLocal(game)
+            ? 'Les blancs commencent. Chacun joue à son tour sur cet écran.'
+            : game.playerColor === 'w'
+              ? 'À toi de jouer le premier coup.'
+              : 'Les blancs ouvrent la partie.'}
         </p>
       )}
 
@@ -73,6 +85,11 @@ export function GamePanel({ game, store, onFlip, onReview }: GamePanelProps) {
         <IconButton label="Retourner l’échiquier" onClick={onFlip}>
           <RefreshCw />
         </IconButton>
+        {onAnalyse && (
+          <IconButton label="Analyser cette position" onClick={onAnalyse}>
+            <Search />
+          </IconButton>
+        )}
       </div>
 
       {phase === 'over' ? (
@@ -85,7 +102,9 @@ export function GamePanel({ game, store, onFlip, onReview }: GamePanelProps) {
 }
 
 function PlayActions({ game, store }: { game: GameSnapshot; store: GameStore }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<'resign' | 'draw' | false>(false);
+  const local = isLocal(game);
+  const side = turnOf(liveFen(game)) === 'w' ? 'blancs' : 'noirs';
 
   useEffect(() => {
     if (!confirming) return;
@@ -99,16 +118,28 @@ function PlayActions({ game, store }: { game: GameSnapshot; store: GameStore }) 
         <button type="button" className="button" autoFocus onClick={() => setConfirming(false)}>
           Continuer
         </button>
-        <button type="button" className="button button--danger" onClick={() => store.resign()}>
-          <Flag size={18} /> Abandonner
-        </button>
+        {confirming === 'draw' ? (
+          <button type="button" className="button" onClick={() => void store.offerDraw()}>
+            <Handshake size={18} /> Nulle acceptée
+          </button>
+        ) : (
+          <button type="button" className="button button--danger" onClick={() => store.resign()}>
+            <Flag size={18} /> {local ? `Abandon des ${side}` : 'Abandonner'}
+          </button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="game__actions">
-      <Action icon={<Undo2 />} label="Annuler" title="Annuler ton dernier coup" disabled={!takebackPlies(game)} onClick={() => store.takeback()} />
+      <Action
+        icon={<Undo2 />}
+        label="Annuler"
+        title={local ? 'Annuler le dernier coup' : 'Annuler ton dernier coup'}
+        disabled={!takebackPlies(game)}
+        onClick={() => store.takeback()}
+      />
       <Action
         icon={<Lightbulb />}
         label="Indice"
@@ -119,12 +150,14 @@ function PlayActions({ game, store }: { game: GameSnapshot; store: GameStore }) 
       <Action
         icon={<Handshake />}
         label="Nulle"
-        title={canOfferDraw(game) ? 'Proposer la nulle' : 'La nulle se propose à ton tour, après le 15e coup'}
+        title={
+          local ? 'Nulle d’un commun accord' : canOfferDraw(game) ? 'Proposer la nulle' : 'La nulle se propose à ton tour, après le 15e coup'
+        }
         busy={game.drawOffer === 'pending'}
         disabled={!canOfferDraw(game)}
-        onClick={() => void store.offerDraw()}
+        onClick={() => (local ? setConfirming('draw') : void store.offerDraw())}
       />
-      <Action icon={<Flag />} label="Abandon" onClick={() => setConfirming(true)} />
+      <Action icon={<Flag />} label="Abandon" title={local ? `Les ${side} abandonnent` : undefined} onClick={() => setConfirming('resign')} />
     </div>
   );
 }
@@ -174,7 +207,7 @@ function Notice({ game, store }: { game: GameSnapshot; store: GameStore }) {
         </button>
       </>
     );
-  } else if (game.drawOffer === 'declined' && game.phase === 'playing') {
+  } else if (game.drawOffer === 'declined' && game.phase === 'playing' && !isLocal(game)) {
     message = `${name} refuse la nulle.`;
   }
   return (

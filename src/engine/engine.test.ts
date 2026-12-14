@@ -165,3 +165,63 @@ describe('choix du coup', () => {
     expect(thinkingTime({ remaining: 4000, increment: 0 }, 20, () => 1)).toBe(100);
   });
 });
+
+describe('personnalités', () => {
+  it('donnent au style un poids limité, dans le sens attendu', async () => {
+    const { Chess } = await import('chess.js');
+    const { styleBonus } = await import('./personality');
+    // Après 1.e4 e5 2.Cf3 Cc6 3.Fc4 Cf6 : Cg5 menace f7, le petit roque met le roi à l'abri.
+    const fen = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+    expect(styleBonus('attacking', new Chess(fen), 'f3g5')).toBeGreaterThan(styleBonus('attacking', new Chess(fen), 'e1g1'));
+    expect(styleBonus('solid', new Chess(fen), 'e1g1')).toBeGreaterThan(styleBonus('solid', new Chess(fen), 'f3g5'));
+    expect(styleBonus('balanced', new Chess(fen), 'e1g1')).toBe(0);
+    // La position est rendue intacte.
+    const chess = new Chess(fen);
+    styleBonus('attacking', chess, 'c4f7');
+    expect(chess.fen()).toBe(fen);
+  });
+
+  it('ne remplacent le coup choisi que par un coup presque aussi bon', async () => {
+    const { preferStyle } = await import('./bot');
+    const line = (move: string, value: number): Line => ({ move, pv: [move], score: { kind: 'cp', value }, depth: 10 });
+    const lines = [line('a', 50), line('b', 40), line('c', 10)];
+    const bias = (move: string) => ({ a: 0, b: 30, c: 60 })[move] ?? 0;
+    expect(preferStyle(lines, 'a', bias)).toBe('b');
+    expect(preferStyle(lines, 'x', bias)).toBe('x');
+  });
+
+  it('suivent leur répertoire d’ouvertures', async () => {
+    const search = vi.fn(async () => ({ bestMove: 'a2a3', lines: [] }));
+    const counts = { attacking: 0, solid: 0 };
+    for (const style of ['attacking', 'solid'] as const) {
+      let seed = 1;
+      const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const bot = new StockfishBot({ search }, random);
+      const afterE5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+      for (let i = 0; i < 200; i++) {
+        const move = await bot.chooseMove({ elo: 2200, style, fen: afterE5, moves: ['e2e4', 'e7e5'], clock: null }, new AbortController().signal);
+        if (move === 'f2f4') counts[style] += 1;
+      }
+    }
+    // Le gambit du roi : fréquent chez l'attaquant, absent chez le défenseur.
+    expect(counts.attacking).toBeGreaterThan(30);
+    expect(counts.solid).toBe(0);
+  });
+
+  it('réagissent aux grands moments de la partie', async () => {
+    const { reactionTo } = await import('./reactions');
+    const { Chess } = await import('chess.js');
+    const { toPlayedMove } = await import('../game/store');
+    const chess = new Chess('4k3/8/8/3q4/8/8/8/3QK3 w - - 0 1');
+    const takesQueen = toPlayedMove(chess.move('Qxd5'), chess.isCheck());
+    const context = { style: 'attacking' as const, botColor: 'b' as const, random: () => 0 };
+    expect(reactionTo({ ...context, move: takesQueen, result: null })).toBe('Aïe, ma dame ! C’était… presque voulu.');
+    expect(reactionTo({ ...context, move: null, result: null })).toBe('Prépare-toi, ça va chauffer !');
+    expect(reactionTo({ ...context, move: takesQueen, result: { winner: 'w', reason: 'checkmate' } })).toBe(
+      'Aïe… Bien joué, je n’ai rien vu venir.',
+    );
+    // Un coup tranquille ne déclenche rien.
+    const quiet = toPlayedMove(new Chess().move('e4'), false);
+    expect(reactionTo({ ...context, botColor: 'w', move: quiet, result: null })).toBeNull();
+  });
+});

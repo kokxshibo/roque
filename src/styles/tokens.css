@@ -55,6 +55,34 @@
   --square-dark: #ad7d55;
 }
 
+[data-board='bois'] {
+  --square-light: #edcf9f;
+  --square-dark: #b6814c;
+  /* Fines veines du bois, par-dessus les cases. */
+  --board-texture: repeating-linear-gradient(97deg, rgb(70 35 5 / 0.05) 0 2px, transparent 2px 7px, rgb(255 255 255 / 0.04) 7px 9px, transparent 9px 15px);
+}
+
+[data-board='marbre'] {
+  --square-light: #eeece8;
+  --square-dark: #a3a7ab;
+  --board-texture: radial-gradient(ellipse at 30% 20%, rgb(255 255 255 / 0.18), transparent 60%);
+}
+
+[data-board='corail'] {
+  --square-light: #f6e3d9;
+  --square-dark: #d6857a;
+}
+
+[data-board='menthe'] {
+  --square-light: #e7f3ea;
+  --square-dark: #79b597;
+}
+
+[data-board='nuit'] {
+  --square-light: #a7b8cf;
+  --square-dark: #3f5375;
+}
+
 [data-board='ardoise'] {
   --square-light: #d8dbe1;
   --square-dark: #7b8294;

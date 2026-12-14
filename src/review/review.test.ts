@@ -205,6 +205,25 @@ describe('analyse complète', () => {
       speakers: { player: 'w', opponent: 'Nadia' },
     });
     expect(explanation.reason).toBe('Ce coup te permet de mater immédiatement avec Dxf7#.');
+    // Partie à deux : on parle des blancs et des noirs, avec le bon accord.
+    const neutral = explainMove({
+      move: moves[5]!,
+      fenBefore: fens[5]!,
+      review,
+      ply: 5,
+      opening: null,
+      speakers: { player: null, opponent: '' },
+    });
+    expect(neutral.reason).toBe('Ce coup permet aux blancs de mater immédiatement avec Dxf7#.');
+    const missed = explainMove({
+      move: moves[6]!,
+      fenBefore: fens[6]!,
+      review: { ...review, grades: [...review.grades.slice(0, 6), 'miss'] },
+      ply: 6,
+      opening: null,
+      speakers: { player: 'b', opponent: 'Nadia' },
+    });
+    expect(missed.reason).toBe('Échec et mat.');
     expect(explanation.allowedMate?.moves).toBe(1);
     expect(review.accuracy.w).toBeGreaterThan(review.accuracy.b!);
   });

@@ -99,7 +99,11 @@ export class UciEngine {
     return this.ready;
   }
 
-  search(request: SearchRequest, signal?: AbortSignal, onLine?: (line: Line) => void): Promise<SearchResult> {
+  search(
+    request: SearchRequest,
+    signal?: AbortSignal,
+    onLine?: (line: Line & { rank: number }) => void,
+  ): Promise<SearchResult> {
     const run = this.queue.then(async () => {
       if (signal?.aborted) throw aborted();
       await this.warmUp();
@@ -144,7 +148,7 @@ export class UciEngine {
   private async run(
     { fen, moves = [], options = {}, limit }: SearchRequest,
     signal: AbortSignal | undefined,
-    onLine: ((line: Line) => void) | undefined,
+    onLine: ((line: Line & { rank: number }) => void) | undefined,
   ): Promise<SearchResult> {
     if (signal?.aborted) throw aborted();
     const commands: string[] = [];
@@ -175,7 +179,7 @@ export class UciEngine {
         const info = parseInfo(text);
         if (info) {
           collector.add(info);
-          if (info.rank === 1 && !signal?.aborted) onLine?.(info);
+          if (!signal?.aborted) onLine?.(info);
         }
         return false;
       });

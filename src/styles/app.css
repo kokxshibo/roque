@@ -383,3 +383,14 @@
   background: var(--raised);
   color: var(--ink);
 }
+
+.setup__lead,
+.setup__hint {
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.setup__hint {
+  margin-top: 6px;
+  font-size: 13px;
+}

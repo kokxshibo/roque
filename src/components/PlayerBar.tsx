@@ -16,9 +16,11 @@ interface PlayerBarProps {
   fen: string;
   clock: ClockState | null;
   thinking?: boolean;
+  /** Réplique du bot, affichée dans une bulle. */
+  speech?: { text: string; key: number } | null;
 }
 
-export function PlayerBar({ name, detail, avatar, color, moves, fen, clock, thinking }: PlayerBarProps) {
+export function PlayerBar({ name, detail, avatar, color, moves, fen, clock, thinking, speech }: PlayerBarProps) {
   const captured = moves
     .filter((move) => move.color === color && move.captured)
     .map((move) => move.captured!)
@@ -28,6 +30,11 @@ export function PlayerBar({ name, detail, avatar, color, moves, fen, clock, thin
   return (
     <div className="player">
       {avatar}
+      {speech && (
+        <p key={speech.key} className="player__speech" role="status">
+          {speech.text}
+        </p>
+      )}
       <div className="player__info">
         <p className="player__name">
           {name} {detail && <span className="player__detail">{detail}</span>}

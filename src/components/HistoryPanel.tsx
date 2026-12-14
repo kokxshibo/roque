@@ -1,7 +1,6 @@
-import { Undo2 } from 'lucide-react';
 import { opponentFor } from '../engine/levels';
 import type { ArchivedGame } from '../game/history';
-import { Avatar } from './Avatar';
+import { Avatar, SideAvatar } from './Avatar';
 import { outcomeTitle } from './ResultDialog';
 import './HistoryPanel.css';
 
@@ -16,37 +15,36 @@ function when(timestamp: number): string {
   return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 }
 
-interface HistoryPanelProps {
+interface GameListProps {
   games: readonly ArchivedGame[];
   onOpen: (game: ArchivedGame) => void;
-  onClose: () => void;
 }
 
-export function HistoryPanel({ games, onOpen, onClose }: HistoryPanelProps) {
+/** Dernières parties terminées, à rouvrir pour leur bilan. */
+export function GameList({ games, onOpen }: GameListProps) {
   return (
-    <div className="history">
-      <header className="review__header">
-        <button type="button" className="icon-button" aria-label="Retour" title="Retour" onClick={onClose}>
-          <Undo2 size={20} />
-        </button>
-        <h1>Tes parties</h1>
-      </header>
+    <>
       {games.length ? (
         <ul className="history__list">
           {games.map((game) => {
             const opponent = opponentFor(game.setup.elo);
-            const outcome = outcomeTitle(game.result, game.playerColor);
-            const accuracy = game.review?.accuracy[game.playerColor];
+            const local = game.setup.opponent === 'human';
+            const outcome = outcomeTitle(game.result, local ? null : game.playerColor);
+            const accuracy = local ? null : game.review?.accuracy[game.playerColor];
             return (
               <li key={game.id}>
                 <button type="button" onClick={() => onOpen(game)}>
-                  <Avatar opponent={opponent} size={38} />
+                  {local ? <SideAvatar color={game.result.winner ?? 'w'} size={38} /> : <Avatar opponent={opponent} size={38} />}
                   <span className="history__main">
-                    <span className="history__outcome" data-outcome={!game.result.winner ? 'draw' : game.result.winner === game.playerColor ? 'win' : 'loss'}>
+                    <span
+                      className="history__outcome"
+                      data-outcome={!game.result.winner || local ? 'draw' : game.result.winner === game.playerColor ? 'win' : 'loss'}
+                    >
                       {outcome}
                     </span>
                     <span className="history__detail">
-                      contre {opponent.name} ({game.setup.elo}) · {Math.ceil(game.moves.length / 2)} coups
+                      {local ? 'Partie à deux' : `contre ${opponent.name} (${game.setup.elo})`} ·{' '}
+                      {Math.ceil(game.moves.length / 2)} coups
                     </span>
                   </span>
                   <span className="history__side">
@@ -61,6 +59,6 @@ export function HistoryPanel({ games, onOpen, onClose }: HistoryPanelProps) {
       ) : (
         <p className="history__empty">Tes parties terminées apparaîtront ici, prêtes à être revues.</p>
       )}
-    </div>
+    </>
   );
 }

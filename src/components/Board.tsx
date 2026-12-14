@@ -43,6 +43,11 @@ interface BoardProps {
   onCancelPremove: () => void;
   /** Appui sur l'échiquier alors qu'aucune pièce n'est jouable. */
   onIdlePress: () => void;
+  /** Mode éditeur : toutes les pièces se déplacent librement, et se retirent en les sortant de l'échiquier. */
+  editor?: {
+    onSquare: (square: Square) => void;
+    onDrop: (from: Square, to: Square | null) => void;
+  } | null;
 }
 
 interface Drag {
@@ -54,6 +59,8 @@ interface Drag {
   wasSelected: boolean;
   moved: boolean;
   touch: boolean;
+  /** Glissé de l'éditeur de position, sans règles. */
+  editing: boolean;
 }
 
 interface Annotations {
@@ -93,6 +100,7 @@ export function Board({
   onMove,
   onCancelPremove,
   onIdlePress,
+  editor,
 }: BoardProps) {
   const boardRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -175,6 +183,23 @@ export function Board({
 
     setAnnotated({ fen, ...NO_ANNOTATIONS });
     setCursor(null);
+    if (editor) {
+      const piece = pieceAt(square) && event.currentTarget.querySelector<HTMLElement>(`[data-square="${square}"]`);
+      if (!piece) return editor.onSquare(square);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = {
+        pointerId: event.pointerId,
+        from: square,
+        element: piece,
+        bounds,
+        start: { x: event.clientX, y: event.clientY },
+        wasSelected: false,
+        moved: false,
+        touch: event.pointerType === 'touch',
+        editing: true,
+      };
+      return;
+    }
     if (!movable) return onIdlePress();
     if (premove) onCancelPremove();
 
@@ -192,6 +217,7 @@ export function Board({
       wasSelected,
       moved: false,
       touch: event.pointerType === 'touch',
+      editing: false,
     };
   };
 
@@ -223,6 +249,12 @@ export function Board({
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     endDrag();
+    if (current.editing) {
+      // Un simple appui sur une pièce agit comme sur une case ; un glissé hors de l'échiquier la retire.
+      if (!current.moved) editor?.onSquare(current.from);
+      else if (square !== current.from) editor?.onDrop(current.from, square);
+      return;
+    }
     if (!current.moved) {
       if (current.wasSelected) setSelected(null);
     } else if (square !== current.from) {
@@ -280,7 +312,7 @@ export function Board({
     <div
       ref={boardRef}
       className="board"
-      data-interactive={movable ? '' : undefined}
+      data-interactive={movable || editor ? '' : undefined}
       tabIndex={0}
       role="application"
       aria-label="Échiquier. Flèches pour se déplacer, Entrée pour choisir une pièce puis sa case d’arrivée."
@@ -314,7 +346,7 @@ export function Board({
           leaving={leaving.has(piece)}
           raised={piece.square === lastMove?.to}
           fallen={piece.type === 'k' && piece.color === fallenKing}
-          grabbable={piece.color === movable?.color}
+          grabbable={editor ? true : piece.color === movable?.color}
         />
       ))}
 

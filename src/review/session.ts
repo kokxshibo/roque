@@ -1,5 +1,6 @@
 import { createStockfish } from '../engine/uci';
 import { attachReview, findReview } from '../game/history';
+import type { FinishedGame } from '../game/store';
 import type { GameSnapshot } from '../game/types';
 import { analyseGame } from './analyse';
 import type { GameReview } from './types';
@@ -13,8 +14,20 @@ export type ReviewState =
 /** Moteurs lancés en parallèle : assez pour aller vite, pas au point d'étouffer l'appareil. */
 const engineCount = () => Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
 
+/** Partie terminée telle que le bilan la voit. */
+const finishedOf = (game: GameSnapshot): FinishedGame => ({
+  id: game.id,
+  setup: game.setup,
+  playerColor: game.playerColor,
+  moves: game.moves.map((move) => move.uci),
+  result: game.result!,
+});
+
 /** Lance le bilan d'une partie et le garde en mémoire ; partagé par toute l'interface. */
 export class ReviewSession {
+  /** Prévenu à chaque bilan disponible, calculé ou retrouvé dans l'historique. */
+  constructor(private readonly onReady: (game: FinishedGame, review: GameReview) => void = () => undefined) {}
+
   private state: ReviewState = { status: 'idle' };
   private readonly listeners = new Set<() => void>();
   private controller: AbortController | null = null;
@@ -32,7 +45,10 @@ export class ReviewSession {
     if (current.status !== 'idle' && current.gameId === game.id && current.status !== 'failed') return;
     this.cancel();
     const cached = findReview(game.id);
-    if (cached) return this.set({ status: 'done', gameId: game.id, review: cached });
+    if (cached) {
+      this.onReady(finishedOf(game), cached);
+      return this.set({ status: 'done', gameId: game.id, review: cached });
+    }
 
     const controller = new AbortController();
     this.controller = controller;
@@ -47,6 +63,7 @@ export class ReviewSession {
       });
       if (controller.signal.aborted) return;
       attachReview(game.id, review);
+      this.onReady(finishedOf(game), review);
       this.set({ status: 'done', gameId: game.id, review });
     } catch (error) {
       if (controller.signal.aborted) return;

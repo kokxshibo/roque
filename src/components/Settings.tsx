@@ -1,15 +1,10 @@
 import { Settings as SettingsIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
-import type { Appearance, BoardTheme, Preferences } from '../game/storage';
+import { BOARD_THEMES, PIECE_SETS, type Appearance, type Preferences } from '../game/storage';
+import { Piece } from './Piece';
 import { Segmented } from './Segmented';
 import './Settings.css';
 
-const BOARD_THEMES: { value: BoardTheme; name: string }[] = [
-  { value: 'petrole', name: 'Pétrole' },
-  { value: 'tournoi', name: 'Tournoi' },
-  { value: 'noyer', name: 'Noyer' },
-  { value: 'ardoise', name: 'Ardoise' },
-];
 
 const APPEARANCES: { value: Appearance; label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -33,22 +28,51 @@ export function Settings({ preferences, onChange }: SettingsProps) {
         <Toggle checked={preferences.sound} onChange={(sound) => onChange({ sound })}>
           Sons
         </Toggle>
+        <Toggle checked={preferences.reactions} onChange={(reactions) => onChange({ reactions })}>
+          Réactions des bots
+        </Toggle>
         <Toggle checked={preferences.legalMoves} onChange={(legalMoves) => onChange({ legalMoves })}>
           Montrer les coups possibles
         </Toggle>
         <Toggle checked={preferences.evalBar} onChange={(evalBar) => onChange({ evalBar })}>
           Barre d’évaluation
         </Toggle>
-        <Segmented
-          legend="Échiquier"
-          options={BOARD_THEMES.map(({ value, name }) => ({
-            value,
-            name,
-            label: <span className="swatch" data-board={value} title={name} />,
-          }))}
-          value={preferences.boardTheme}
-          onChange={(boardTheme) => onChange({ boardTheme })}
-        />
+        <fieldset className="picker">
+          <legend>Échiquier</legend>
+          <div className="picker__grid">
+            {BOARD_THEMES.map(({ value, name }) => (
+              <label key={value} className="picker__option" title={name}>
+                <input
+                  type="radio"
+                  name="board-theme"
+                  checked={preferences.boardTheme === value}
+                  onChange={() => onChange({ boardTheme: value })}
+                />
+                <span className="swatch" data-board={value} />
+                <span className="picker__name">{name}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="picker">
+          <legend>Pièces</legend>
+          <div className="picker__grid">
+            {PIECE_SETS.map(({ value, name }) => (
+              <label key={value} className="picker__option" title={name}>
+                <input
+                  type="radio"
+                  name="piece-set"
+                  checked={preferences.pieceSet === value}
+                  onChange={() => onChange({ pieceSet: value })}
+                />
+                <span className="picker__piece">
+                  <Piece type="n" color="w" set={value} />
+                </span>
+                <span className="picker__name">{name}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <Segmented
           legend="Apparence"
           options={APPEARANCES}
@@ -60,7 +84,7 @@ export function Settings({ preferences, onChange }: SettingsProps) {
   );
 }
 
-function Toggle({
+export function Toggle({
   checked,
   onChange,
   children,

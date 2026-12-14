@@ -24,6 +24,14 @@ npm run dev
 
 ## Jouer
 
+- **Contre l'ordinateur** : neuf adversaires de 250 à 3200 Elo, et trois styles de jeu. L'**équilibré** joue
+  naturellement. L'**attaquant** adore les gambits (gambit du roi, Evans, Blackmar-Diemer…), les échecs et les
+  attaques sur le roi. Le **défenseur** préfère les ouvertures solides (Caro-Kann, Londres…), roque tôt, échange
+  volontiers et accepte plus facilement la nulle. Le style ne départage que des coups presque équivalents
+  (0,2 pion d'écart au plus) : le niveau reste celui annoncé. Les bots réagissent aussi en partie
+  (« Aïe, ma dame ! »), ce qu'on peut couper dans les réglages.
+- **À deux sur le même écran** : chacun joue à son tour, avec pendule si on veut, et l'échiquier peut se tourner
+  vers le camp au trait. Le bilan reste disponible à la fin.
 - Glisser-déposer, clic sur la pièce puis sur la case, ou clavier (Tab jusqu'à l'échiquier, flèches, Entrée).
 - Pendant la réflexion du bot, jouer un coup le met en attente (premove). Un clic l'annule.
 - Clic droit : marquer une case ou tracer une flèche.
@@ -69,6 +77,35 @@ de positions où les blancs jouent que de positions où les noirs jouent.
 
 Pour régénérer les problèmes (une quarantaine de minutes) : `node scripts/build-puzzles.mjs`.
 
+## Profil et succès
+
+Le bouton trophée ouvre **Ton profil** :
+
+- **Elo estimé**, calculé comme un Elo de club à partir des résultats contre les bots, dont le niveau est mesuré.
+  Il part de 800 et reste provisoire pendant les cinq premières parties. Les parties à deux ne comptent pas.
+- Courbe de l'Elo partie après partie, bilan victoires/nulles/défaites, meilleure victoire, précision moyenne
+  (sur les parties qui ont eu leur bilan) et ouvertures favorites.
+- **36 succès** : premières victoires, bots battus par niveau, coup du berger, prise en passant, sous-promotion,
+  grand roque, gain au temps, coup brillant, partie sans faute, remontada, séries de mats en 1, paliers terminés,
+  Elo atteint… Chacun est annoncé au moment où il se débloque.
+- La liste des dernières parties, à rouvrir avec leur bilan.
+
+## Analyse et partage
+
+- L'onglet **Analyse** est un échiquier libre : on y joue des coups pour les deux camps pendant que Stockfish
+  affiche en continu ses trois meilleures suites. En mode **Modifier**, on place les pièces (palette, gomme, glisser
+  une pièce hors de l'échiquier pour la retirer), on choisit le trait et les roques, ou on colle une FEN.
+  Une position impossible est refusée avec la raison (rois, pions sur la dernière rangée, roi en échec hors trait…).
+- Depuis une partie terminée ou un bilan, la loupe ouvre la position affichée sur l'échiquier libre.
+  Pendant une partie en cours, l'analyse est fermée : elle soufflerait les coups.
+- **Partager** un problème ou une position crée un lien (`#probleme=E12`, `#position=…`) qui ouvre directement
+  le bon écran. Sur téléphone, c'est la feuille de partage ; sinon le lien est copié.
+
+## Styles
+
+Neuf échiquiers (pétrole, tournoi, noyer, ardoise, bois, marbre, corail, menthe, nuit) et six jeux de pièces,
+dans les réglages.
+
 ## Organisation
 
 ```
@@ -79,6 +116,8 @@ src/
   game/        déroulement d'une partie (store), pendule, sauvegarde, historique, sons, PGN
   review/      bilan : analyse, notes, précision, explications, mats, théorie
   puzzles/     mini-jeu « Mat en 1 » : problèmes, vérification des coups, progression
+  analysis/    échiquier libre : édition et validation des positions, variantes du moteur
+  share.ts     liens de partage
   components/  interface React
 public/engine/ Stockfish 19 « lite », version mono-thread
 ```
@@ -103,5 +142,7 @@ Le projet est relié à Vercel : chaque push sur `main` redéploie le site. Les 
 
 - Stockfish et [Stockfish.js](https://github.com/nmrugg/stockfish.js) sont sous GPL v3 (`public/engine/COPYING.txt`).
   Publier l'application implique de respecter cette licence, d'où la GPL pour l'ensemble du projet.
-- Dessins des pièces : Colin M.L. Burnett (Cburnett), licence BSD, recolorés.
+- Dessins des pièces : Colin M.L. Burnett (Cburnett), licence BSD, recolorés. Les autres jeux (Merida, Fantasy,
+  Spatial, Papercut, Shapes) viennent de Lichess sous licences GPL, MIT, CC BY et CC BY-SA :
+  voir `public/pieces/CREDITS.md`.
 - Polices Bricolage Grotesque et Onest : SIL Open Font License.

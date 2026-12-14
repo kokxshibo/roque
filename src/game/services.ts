@@ -6,12 +6,14 @@ import { MAX_ELO, MIN_ELO } from '../engine/levels';
 import { createStockfish } from '../engine/uci';
 import { ReviewSession } from '../review/session';
 import { archiveGame } from './history';
+import { ProfileStore } from './profileStore';
 import { loadGame, loadSetup, saveGame, saveSetup } from './storage';
 import { DEFAULT_SETUP, GameStore } from './store';
 import type { GameSetup } from './types';
 
 const botEngine = createStockfish();
-export const reviews = new ReviewSession();
+export const profiles = new ProfileStore();
+export const reviews = new ReviewSession((game, review) => profiles.recordReview(game, review));
 /** Moteur à pleine force : indices et évaluation en partie, coups essayés pendant le bilan. */
 export const analysisEngine = createStockfish();
 export const analyst = new StockfishAnalyst(analysisEngine);
@@ -32,9 +34,19 @@ export function connectStorage(): void {
   if (saved) store.restore(saved);
   const persist = () => saveGame(store.save());
   let archived = '';
+  let previous = store.getSnapshot();
   store.subscribe(() => {
     persist();
-    saveSetup(store.getSnapshot().setup);
+    const snapshot = store.getSnapshot();
+    saveSetup(snapshot.setup);
+    // Seule une partie qui se termine sous nos yeux compte pour l'Elo et les succès,
+    // pas une partie rouverte depuis l'historique.
+    const ended = previous.phase === 'playing' && snapshot.phase === 'over' && previous.id === snapshot.id;
+    previous = snapshot;
+    if (ended) {
+      const finished = store.finished();
+      if (finished) profiles.recordGame(finished);
+    }
     // Chaque partie terminée rejoint l'historique, une seule fois.
     const finished = store.finished();
     if (finished && finished.id !== archived) {

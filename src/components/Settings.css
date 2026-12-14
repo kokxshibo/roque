@@ -1,5 +1,7 @@
 .settings {
   position: fixed;
+  max-height: calc(100dvh - 84px);
+  overflow: auto;
   inset: 68px max(calc((100vw - var(--layout)) / 2), var(--gutter)) auto auto;
   width: min(310px, calc(100vw - 2 * var(--gutter)));
   padding: 18px;
@@ -73,8 +75,72 @@
 
 .swatch {
   display: block;
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
-  background: repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%);
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background:
+    var(--board-texture, linear-gradient(transparent, transparent)),
+    repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%) 0 0 / 50% 50%;
+}
+
+.picker {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.picker legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+}
+
+.picker__option {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+  transition: background 120ms;
+}
+
+.picker__option:hover {
+  background: var(--raised);
+}
+
+.picker__option:has(:checked) {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.picker__option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.picker__option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.picker__piece {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--square-dark);
+}
+
+.picker__name {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
 }

@@ -4,6 +4,7 @@ import { detectResult, resolveTimeout, type GameResult } from '../chess/outcome'
 import type { Analyst } from '../engine/analyst';
 import { thinkingTime, toCentipawns, type BotPlayer } from '../engine/bot';
 import { DEFAULT_ELO } from '../engine/levels';
+import { DRAW_TOLERANCE } from '../engine/personality';
 import { isAbort } from '../engine/uci';
 import { readTimes, remaining } from './clock';
 import type { ClockTimes, GameSetup, GameSnapshot, PlayedMove } from './types';
@@ -13,10 +14,15 @@ const PREMOVE_DELAY = 160;
 const MIN_DRAW_PLY = 30;
 /** Après un refus, il faut attendre autant de demi-coups pour reproposer. */
 const DRAW_COOLDOWN = 10;
-/** Avantage (en centipions) jusqu'auquel le bot accepte la nulle. */
-const DRAW_TOLERANCE = 25;
 
-export const DEFAULT_SETUP: GameSetup = { elo: DEFAULT_ELO, color: 'w', time: null };
+export const DEFAULT_SETUP: GameSetup = {
+  opponent: 'bot',
+  elo: DEFAULT_ELO,
+  style: 'balanced',
+  color: 'w',
+  time: null,
+  autoFlip: false,
+};
 
 export interface SavedGame {
   id?: string;
@@ -51,6 +57,9 @@ const initialSnapshot = (setup: GameSetup): GameSnapshot => ({
   drawOffer: 'available',
 });
 
+/** Les sauvegardes d'avant la partie à deux et les styles n'ont pas ces champs : on les complète. */
+export const completeSetup = (setup: Partial<GameSetup>): GameSetup => ({ ...DEFAULT_SETUP, ...setup });
+
 const createId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Une partie terminée, telle qu'on l'archive. */
@@ -84,6 +93,7 @@ export const toPlayedMove = (move: Move, check: boolean): PlayedMove => ({
   captured: move.captured ?? null,
   promotion: move.promotion ?? null,
   castling: move.isKingsideCastle() || move.isQueensideCastle(),
+  enPassant: move.isEnPassant(),
   check,
   fen: move.after,
 });
@@ -97,18 +107,24 @@ export const liveFen = (snapshot: Pick<GameSnapshot, 'moves'>): string =>
 
 export const isLive = (snapshot: GameSnapshot): boolean => snapshot.viewPly === snapshot.moves.length;
 
+export const isLocal = (snapshot: Pick<GameSnapshot, 'setup'>): boolean => snapshot.setup.opponent === 'human';
+
+/** À deux sur le même écran, c'est toujours au tour d'un joueur. */
 export const isPlayerTurn = (snapshot: GameSnapshot): boolean =>
-  snapshot.phase === 'playing' && turnOf(liveFen(snapshot)) === snapshot.playerColor;
+  snapshot.phase === 'playing' && (isLocal(snapshot) || turnOf(liveFen(snapshot)) === snapshot.playerColor);
 
 /** Nombre de demi-coups à retirer pour que le joueur retrouve la main sur son dernier coup. */
 export function takebackPlies(snapshot: GameSnapshot): number {
   if (snapshot.phase !== 'playing') return 0;
-  const plies = isPlayerTurn(snapshot) ? 2 : 1;
+  // À deux, on annule seulement le dernier coup, quel que soit le camp.
+  const plies = isLocal(snapshot) ? 1 : isPlayerTurn(snapshot) ? 2 : 1;
   return snapshot.moves.length >= plies ? plies : 0;
 }
 
 export const canOfferDraw = (snapshot: GameSnapshot): boolean =>
-  isPlayerTurn(snapshot) && snapshot.drawOffer === 'available' && snapshot.moves.length >= MIN_DRAW_PLY;
+  isLocal(snapshot)
+    ? snapshot.phase === 'playing' && snapshot.moves.length >= 2
+    : isPlayerTurn(snapshot) && snapshot.drawOffer === 'available' && snapshot.moves.length >= MIN_DRAW_PLY;
 
 /**
  * Déroulement d'une partie, indépendant de l'affichage. Les règles viennent de chess.js ;
@@ -156,13 +172,13 @@ export class GameStore {
   start(): void {
     const { setup } = this.snapshot;
     const random = this.deps.random ?? Math.random;
-    const playerColor = setup.color === 'random' ? (random() < 0.5 ? 'w' : 'b') : setup.color;
+    const playerColor = setup.opponent === 'human' ? 'w' : setup.color === 'random' ? (random() < 0.5 ? 'w' : 'b') : setup.color;
     this.begin(setup, playerColor);
   }
 
-  /** Même adversaire, même cadence, couleurs inversées. */
+  /** Même adversaire, même cadence, couleurs inversées (à deux, les joueurs changent simplement de place). */
   rematch(): void {
-    this.begin(this.snapshot.setup, opposite(this.snapshot.playerColor));
+    this.begin(this.snapshot.setup, isLocal(this.snapshot) ? 'w' : opposite(this.snapshot.playerColor));
   }
 
   save(): SavedGame | null {
@@ -187,7 +203,7 @@ export class GameStore {
     this.chess = chess;
     this.times = [...saved.times];
     this.patch({
-      ...initialSnapshot(saved.setup),
+      ...initialSnapshot(completeSetup(saved.setup)),
       id: saved.id ?? createId(),
       phase: 'playing',
       playerColor: saved.playerColor,
@@ -207,7 +223,7 @@ export class GameStore {
     this.chess = replayed.chess;
     this.times = [];
     this.patch({
-      ...initialSnapshot(game.setup),
+      ...initialSnapshot(completeSetup(game.setup)),
       id: game.id,
       phase: 'over',
       playerColor: game.playerColor,
@@ -268,20 +284,24 @@ export class GameStore {
     this.beginTurn();
   }
 
+  /** Abandon du joueur ; à deux, c'est le camp au trait qui abandonne. */
   resign(): void {
     if (this.snapshot.phase !== 'playing') return;
-    this.finish({ winner: opposite(this.snapshot.playerColor), reason: 'resignation' });
+    const loser = isLocal(this.snapshot) ? this.chess.turn() : this.snapshot.playerColor;
+    this.finish({ winner: opposite(loser), reason: 'resignation' });
   }
 
   async offerDraw(): Promise<void> {
     if (!canOfferDraw(this.snapshot)) return;
+    // À deux, les joueurs se sont mis d'accord devant l'échiquier.
+    if (isLocal(this.snapshot)) return this.finish({ winner: null, reason: 'agreement' });
     const { signal } = this.turn;
     this.patch({ drawOffer: 'pending' });
     const score = await this.deps.analyst.assess(liveFen(this.snapshot), signal).catch(() => null);
     if (signal.aborted) return;
     const forWhite = score ? toCentipawns(score) : Infinity;
     const forBot = this.snapshot.playerColor === 'w' ? -forWhite : forWhite;
-    if (score && forBot <= DRAW_TOLERANCE) {
+    if (score && forBot <= DRAW_TOLERANCE[this.snapshot.setup.style]) {
       this.finish({ winner: null, reason: 'agreement' });
     } else {
       this.drawDeclinedAt = this.snapshot.moves.length;
@@ -413,7 +433,13 @@ export class GameStore {
     };
     try {
       const move = await this.deps.bot.chooseMove(
-        { elo: setup.elo, fen: liveFen(this.snapshot), moves: moves.map((m) => m.uci), clock: botClock },
+        {
+          elo: setup.elo,
+          style: setup.style,
+          fen: liveFen(this.snapshot),
+          moves: moves.map((m) => m.uci),
+          clock: botClock,
+        },
         signal,
       );
       const pause = (this.deps.thinkingTime ?? thinkingTime)(botClock, moves.length);

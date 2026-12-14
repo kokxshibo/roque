@@ -24,18 +24,22 @@ export class StockfishAnalyst implements Analyst {
   constructor(private readonly engine: UciEngine) {}
 
   async evaluate(fen: string, onUpdate: (evaluation: Evaluation) => void, signal: AbortSignal): Promise<void> {
-    await this.engine.search({ fen, limit: { depth: 20, movetime: 2500 } }, signal, ({ score, depth }) => {
-      // Les toutes premières profondeurs feraient trembler la barre pour rien.
-      if (depth >= 8 || score.kind === 'mate') onUpdate({ score: toWhite(score, fen), depth });
-    });
+    await this.engine.search(
+      { fen, options: { MultiPV: 1 }, limit: { depth: 20, movetime: 2500 } },
+      signal,
+      ({ score, depth, rank }) => {
+        // Les toutes premières profondeurs feraient trembler la barre pour rien.
+        if (rank === 1 && (depth >= 8 || score.kind === 'mate')) onUpdate({ score: toWhite(score, fen), depth });
+      },
+    );
   }
 
   async suggest(fen: string, signal: AbortSignal): Promise<string | null> {
-    return (await this.engine.search({ fen, limit: { movetime: 700 } }, signal)).bestMove;
+    return (await this.engine.search({ fen, options: { MultiPV: 1 }, limit: { movetime: 700 } }, signal)).bestMove;
   }
 
   async assess(fen: string, signal: AbortSignal): Promise<Score | null> {
-    const { lines } = await this.engine.search({ fen, limit: { movetime: 400 } }, signal);
+    const { lines } = await this.engine.search({ fen, options: { MultiPV: 1 }, limit: { movetime: 400 } }, signal);
     return lines[0] ? toWhite(lines[0].score, fen) : null;
   }
 }

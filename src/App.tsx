@@ -1,30 +1,36 @@
 import type { PieceSymbol, Square } from 'chess.js';
-import { History } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { opposite, parsePieces, turnOf } from './chess/board';
 import { speakMove } from './chess/notation';
 import { premoveTargets } from './chess/premove';
 import type { ArrowKind } from './components/Arrow';
-import { Avatar, PlayerAvatar } from './components/Avatar';
+import { Avatar, PlayerAvatar, SideAvatar } from './components/Avatar';
 import { Board, type Movable, type Target } from './components/Board';
 import { freeMovable } from './components/movable';
 import { EvalBar } from './components/EvalBar';
 import { GamePanel } from './components/GamePanel';
-import { HistoryPanel } from './components/HistoryPanel';
-import { PieceSprite } from './components/Piece';
+import { ProfilePanel } from './components/ProfilePanel';
+import { Toasts } from './components/Toasts';
+import { pieceImage, PieceSetContext, PieceSprite } from './components/Piece';
 import { PlayerBar } from './components/PlayerBar';
 import { PuzzleMode } from './components/PuzzleMode';
+import { AnalysisMode } from './components/AnalysisMode';
+import { readShared } from './share';
+import { START_FEN } from './chess/board';
 import { ResultDialog } from './components/ResultDialog';
 import { ReviewPanel, type Origin, type ReviewView } from './components/ReviewPanel';
 import { Settings } from './components/Settings';
 import { SetupPanel } from './components/SetupPanel';
 import { opponentFor } from './engine/levels';
+import { reactionTo } from './engine/reactions';
 import type { Verdict } from './engine/score';
 import { loadHistory, type ArchivedGame } from './game/history';
 import { useEvaluation, useGameSounds, usePreferences } from './game/hooks';
 import { analysisEngine, analyst, reviews, store } from './game/services';
 import { sounds } from './game/sounds';
-import { fenAt, isLive, isPlayerTurn } from './game/store';
+import { sidesOf } from './game/sides';
+import { fenAt, isLive, isLocal, isPlayerTurn } from './game/store';
 import type { GameSnapshot, PlayedMove, SquarePair } from './game/types';
 import {
   branchWith,
@@ -52,7 +58,8 @@ type PanelView = 'game' | 'review' | 'history';
 /** Pièces que le joueur peut toucher, et où elles peuvent aller. */
 function movableFor(game: GameSnapshot): Movable | null {
   if (game.phase !== 'playing' || !isLive(game)) return null;
-  const color = game.playerColor;
+  // À deux, c'est le camp au trait qui joue, blanc ou noir.
+  const color = isLocal(game) ? turnOf(fenAt(game, game.moves.length)) : game.playerColor;
   if (!isPlayerTurn(game)) {
     const fen = fenAt(game, game.moves.length);
     return {
@@ -122,7 +129,33 @@ export function App() {
   const explorationRef = useRef(exploration);
   explorationRef.current = exploration;
   /** Partie contre le bot, ou mini-jeu des mats en 1. */
-  const [mode, setMode] = useState<'play' | 'puzzles'>('play');
+  const [mode, setMode] = useState<'play' | 'puzzles' | 'analysis'>('play');
+  /** Position de départ de l'échiquier libre ; la clé force un nouveau départ. */
+  const [analysisStart, setAnalysisStart] = useState({ fen: START_FEN, key: 0 });
+  /** Problème ouvert par un lien partagé. */
+  const [sharedPuzzle, setSharedPuzzle] = useState<{ id: string; key: number } | null>(null);
+  const openAnalysis = (fen: string) => {
+    setAnalysisStart({ fen, key: Date.now() });
+    setMode('analysis');
+  };
+
+  // Liens partagés : #probleme=E12 ouvre ce problème, #position=… ouvre l'échiquier libre.
+  useEffect(() => {
+    const follow = () => {
+      const target = readShared(location.hash);
+      if (!target) return;
+      if (target.kind === 'puzzle') {
+        setSharedPuzzle({ id: target.id, key: Date.now() });
+        setMode('puzzles');
+      } else {
+        openAnalysis(target.fen);
+      }
+      window.history.replaceState(null, '', location.pathname + location.search);
+    };
+    follow();
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, []);
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
@@ -152,7 +185,11 @@ export function App() {
   }, [moves, viewPly, line, tried]);
   const fen = line ? lineFen(line) : tried ? explorationFen(moves, tried) : fenAt(game, viewPly);
   const lastMove: PlayedMove | null = shownMoves.at(-1) ?? null;
-  const orientation = flipped ? opposite(playerColor) : playerColor;
+  const local = isLocal(game);
+  const sides = sidesOf(game);
+  // À deux, l'échiquier peut se tourner vers le camp au trait.
+  const facing = local && setup.autoFlip && phase === 'playing' ? turnOf(fen) : playerColor;
+  const orientation = flipped ? opposite(facing) : facing;
   const opponent = opponentFor(setup.elo);
   // La pendule et les messages ne changent rien aux coups possibles.
   const movable = useMemo(() => movableFor(game), [phase, live, playerColor, moves]);
@@ -179,6 +216,37 @@ export function App() {
   useGameSounds(game, preferences.sound);
 
   useEffect(() => setFlipped(false), [phase === 'setup', playerColor]);
+  // Les douze images d'un jeu de pièces se chargent d'avance : pas de case vide au premier coup.
+  useEffect(() => {
+    if (preferences.pieceSet === 'roque') return;
+    for (const color of ['w', 'b'] as const) {
+      for (const type of ['k', 'q', 'r', 'b', 'n', 'p'] as const) new Image().src = pieceImage(preferences.pieceSet, color, type);
+    }
+  }, [preferences.pieceSet]);
+
+  // Le bot réagit à ce qui se passe sur l'échiquier, seulement en direct : pas à la reprise d'une partie.
+  const [speech, setSpeech] = useState<{ text: string; key: number } | null>(null);
+  const seen = useRef({ id: game.id, plies: moves.length, ended: result !== null });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { id: game.id, plies: moves.length, ended: result !== null };
+    if (!preferences.reactions || local || mode !== 'play') return;
+    let text: string | null = null;
+    const context = { style: setup.style, botColor: opposite(playerColor) };
+    if (before.id !== game.id) {
+      if (phase === 'playing' && moves.length === 0) text = reactionTo({ ...context, move: null, result: null });
+    } else if (result && !before.ended) {
+      text = reactionTo({ ...context, move: moves.at(-1) ?? null, result });
+    } else if (moves.length === before.plies + 1 && phase === 'playing') {
+      text = reactionTo({ ...context, move: moves.at(-1)!, result: null });
+    }
+    if (text) setSpeech({ text, key: Date.now() });
+  }, [game.id, moves.length, result]);
+  useEffect(() => {
+    if (!speech) return;
+    const timer = setTimeout(() => setSpeech(null), 3800);
+    return () => clearTimeout(timer);
+  }, [speech]);
   useEffect(() => {
     setLine(null);
     setExploration(null);
@@ -288,7 +356,7 @@ export function App() {
       const target = event.target as HTMLElement;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (target.closest('input, [role="dialog"], [popover]')) return;
-      if (modeRef.current === 'puzzles') return;
+      if (modeRef.current !== 'play') return;
       const current = lineRef.current;
       if (current) {
         const steps: Record<string, number> = {
@@ -353,35 +421,32 @@ export function App() {
       ? [{ ...game.hint, kind: 'hint' as const }]
       : [];
 
-  const opponentBar = (
-    <PlayerBar
-      key="opponent"
-      name={opponent.name}
-      detail={String(setup.elo)}
-      avatar={<Avatar opponent={opponent} size={40} />}
-      color={opposite(playerColor)}
-      moves={shownMoves}
-      fen={fen}
-      clock={game.clock}
-      thinking={game.botStatus === 'thinking'}
-    />
-  );
-  const playerBar = (
-    <PlayerBar
-      key="player"
-      name="Toi"
-      avatar={<PlayerAvatar size={40} />}
-      color={playerColor}
-      moves={shownMoves}
-      fen={fen}
-      clock={game.clock}
-    />
-  );
-  const bars = flipped ? [playerBar, opponentBar] : [opponentBar, playerBar];
+  const barFor = (color: 'w' | 'b') => {
+    const bot = !local && color !== playerColor;
+    let avatar = <PlayerAvatar size={40} />;
+    if (local) avatar = <SideAvatar color={color} size={40} />;
+    else if (bot) avatar = <Avatar opponent={opponent} size={40} />;
+    return (
+      <PlayerBar
+        key={color}
+        name={sides.name(color)}
+        detail={bot ? String(setup.elo) : undefined}
+        avatar={avatar}
+        color={color}
+        moves={shownMoves}
+        fen={fen}
+        clock={game.clock}
+        thinking={bot && game.botStatus === 'thinking'}
+        speech={bot && mode === 'play' ? speech : null}
+      />
+    );
+  };
+  // Le camp du bas est celui vers lequel l'échiquier est tourné.
+  const bars = [barFor(opposite(orientation)), barFor(orientation)];
 
   let panelContent;
   if (panel === 'history') {
-    panelContent = <HistoryPanel games={history} onOpen={openArchived} onClose={() => setPanel('game')} />;
+    panelContent = <ProfilePanel games={history} onOpen={openArchived} onClose={() => setPanel('game')} />;
   } else if (phase === 'setup') {
     panelContent = (
       <SetupPanel setup={setup} onChange={(changes) => store.configure(changes)} onStart={() => store.start()} />
@@ -414,6 +479,7 @@ export function App() {
           setPanel('game');
         }}
         onFlip={() => setFlipped(!flipped)}
+        onAnalyse={() => openAnalysis(fen)}
       />
     );
   } else {
@@ -423,117 +489,136 @@ export function App() {
         store={store}
         onFlip={() => setFlipped(!flipped)}
         onReview={canReview ? openReview : undefined}
+        onAnalyse={phase === 'over' ? () => openAnalysis(fen) : undefined}
       />
     );
   }
 
   return (
-    <div
-      className="app"
-      data-phase={mode === 'puzzles' ? 'puzzles' : phase}
-      data-eval={mode === 'play' && showEval ? '' : undefined}
-    >
-      <PieceSprite />
+    <PieceSetContext.Provider value={preferences.pieceSet}>
+      <div
+        className="app"
+        data-phase={mode === 'play' ? phase : mode}
+        data-eval={mode === 'analysis' || (mode === 'play' && showEval) ? '' : undefined}
+      >
+        <PieceSprite />
+        <Toasts />
 
-      <header className="masthead">
-        <span className="wordmark">
-          <svg viewBox="0 0 45 45" aria-hidden="true">
-            <use href="#piece-br" />
-          </svg>
-          <span className="wordmark__name">Roque</span>
-        </span>
-        <nav className="modes" aria-label="Mode de jeu">
-          <button type="button" aria-pressed={mode === 'play'} onClick={() => setMode('play')}>
-            Partie
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === 'puzzles'}
-            // Une pendule qui tourne ne s'arrête pas : on termine d'abord la partie.
-            disabled={phase === 'playing' && setup.time !== null}
-            title={phase === 'playing' && setup.time !== null ? 'Termine d’abord ta partie avec pendule' : undefined}
-            onClick={() => setMode('puzzles')}
-          >
-            Mat en 1
-          </button>
-        </nav>
-        <div className="masthead__tools">
-          {mode === 'play' && phase !== 'playing' && (
+        <header className="masthead">
+          <span className="wordmark">
+            <svg viewBox="0 0 45 45" aria-hidden="true">
+              <use href="#piece-br" />
+            </svg>
+            <span className="wordmark__name">Roque</span>
+          </span>
+          <nav className="modes" aria-label="Mode de jeu">
+            <button type="button" aria-pressed={mode === 'play'} onClick={() => setMode('play')}>
+              Partie
+            </button>
             <button
               type="button"
-              className="icon-button"
-              aria-label="Tes parties"
-              title="Tes parties"
-              aria-pressed={panel === 'history'}
-              onClick={() => {
-                setHistory(loadHistory());
-                setPanel(panel === 'history' ? 'game' : 'history');
-              }}
+              aria-pressed={mode === 'puzzles'}
+              // Une pendule qui tourne ne s'arrête pas : on termine d'abord la partie.
+              disabled={phase === 'playing' && setup.time !== null}
+              title={phase === 'playing' && setup.time !== null ? 'Termine d’abord ta partie avec pendule' : undefined}
+              onClick={() => setMode('puzzles')}
             >
-              <History size={21} />
+              Mat en 1
             </button>
-          )}
-          <Settings preferences={preferences} onChange={updatePreferences} />
-        </div>
-      </header>
+            <button
+              type="button"
+              aria-pressed={mode === 'analysis'}
+              // Analyser pendant une partie, ce serait se faire souffler les coups.
+              disabled={phase === 'playing'}
+              title={phase === 'playing' ? 'Disponible une fois la partie terminée' : 'Échiquier libre et analyse'}
+              onClick={() => setMode('analysis')}
+            >
+              Analyse
+            </button>
+          </nav>
+          <div className="masthead__tools">
+            {phase !== 'playing' && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Ton profil"
+                title="Ton profil : Elo, succès, parties"
+                aria-pressed={mode === 'play' && panel === 'history'}
+                onClick={() => {
+                  setHistory(loadHistory());
+                  const open = mode !== 'play' || panel !== 'history';
+                  setMode('play');
+                  setPanel(open ? 'history' : 'game');
+                }}
+              >
+                <Trophy size={21} />
+              </button>
+            )}
+            <Settings preferences={preferences} onChange={updatePreferences} />
+          </div>
+        </header>
 
-      {mode === 'puzzles' ? (
-        <PuzzleMode preferences={preferences} />
-      ) : (
-        <>
-          <main className="stage">
-            {bars[0]}
-            <div className="stage__board">
-              {showEval && <EvalBar verdict={verdict} orientation={orientation} />}
-              <div className="stage__frame">
-                <Board
-                  fen={fen}
-                  orientation={orientation}
-                  lastMove={lastMove}
-                  checkedKing={checkedKing}
-                  fallenKing={live && !line && !tried && result?.winner ? opposite(result.winner) : null}
-                  movable={line ? null : reviewing ? reviewMovable : movable}
-                  premove={live ? game.premove : null}
-                  arrows={arrows}
-                  grade={
-                    !reviewing || line ? null : tried ? (tried.step > 0 ? (triedGrade ?? null) : null) : viewPly > 0 ? review.grades[viewPly - 1] : null
-                  }
-                  showTargets={preferences.legalMoves}
-                  onMove={(from, to, promotion) => {
-                    if (reviewing) {
-                      const move = playSquares(fen, from, to, promotion as PieceSymbol | undefined);
-                      if (move) tryMove(move);
-                    } else if (isPlayerTurn(game)) store.play(from, to, promotion);
-                    else store.setPremove(from, to);
-                  }}
-                  onCancelPremove={() => store.cancelPremove()}
-                  onIdlePress={() => {
-                    if (!reviewing && !line) store.goTo(moves.length);
-                  }}
-                />
-                {result && resultSeenFor !== game.id && (
-                  <ResultDialog
-                    result={result}
-                    playerColor={playerColor}
-                    elo={setup.elo}
-                    onReview={canReview ? openReview : undefined}
-                    onRematch={() => store.rematch()}
-                    onNewGame={() => store.openSetup()}
-                    onClose={() => setResultSeenFor(game.id)}
+        {mode === 'puzzles' ? (
+          <PuzzleMode preferences={preferences} shared={sharedPuzzle} />
+        ) : mode === 'analysis' ? (
+          <AnalysisMode key={analysisStart.key} preferences={preferences} initialFen={analysisStart.fen} />
+        ) : (
+          <>
+            <main className="stage">
+              {bars[0]}
+              <div className="stage__board">
+                {showEval && <EvalBar verdict={verdict} orientation={orientation} />}
+                <div className="stage__frame">
+                  <Board
+                    fen={fen}
+                    orientation={orientation}
+                    lastMove={lastMove}
+                    checkedKing={checkedKing}
+                    fallenKing={live && !line && !tried && result?.winner ? opposite(result.winner) : null}
+                    movable={line ? null : reviewing ? reviewMovable : movable}
+                    premove={live ? game.premove : null}
+                    arrows={arrows}
+                    grade={
+                      !reviewing || line ? null : tried ? (tried.step > 0 ? (triedGrade ?? null) : null) : viewPly > 0 ? review.grades[viewPly - 1] : null
+                    }
+                    showTargets={preferences.legalMoves}
+                    onMove={(from, to, promotion) => {
+                      if (reviewing) {
+                        const move = playSquares(fen, from, to, promotion as PieceSymbol | undefined);
+                        if (move) tryMove(move);
+                      } else if (isPlayerTurn(game)) store.play(from, to, promotion);
+                      else store.setPremove(from, to);
+                    }}
+                    onCancelPremove={() => store.cancelPremove()}
+                    onIdlePress={() => {
+                      if (!reviewing && !line) store.goTo(moves.length);
+                    }}
                   />
-                )}
+                  {result && resultSeenFor !== game.id && (
+                    <ResultDialog
+                      result={result}
+                      playerColor={playerColor}
+                      elo={setup.elo}
+                      local={local}
+                      onReview={canReview ? openReview : undefined}
+                      onRematch={() => store.rematch()}
+                      onNewGame={() => store.openSetup()}
+                      onClose={() => setResultSeenFor(game.id)}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-            {bars[1]}
-          </main>
+              {bars[1]}
+            </main>
 
-          <aside className="panel">{panelContent}</aside>
-        </>
-      )}
+            <aside className="panel">{panelContent}</aside>
+          </>
+        )}
 
-      <p className="visually-hidden" aria-live="polite">
-        {mode === 'play' && live && !line && lastMove && `${lastMove.color === playerColor ? 'Toi' : opponent.name} : ${speakMove(lastMove)}`}
-      </p>
-    </div>
+        <p className="visually-hidden" aria-live="polite">
+          {mode === 'play' && live && !line && lastMove && `${sides.name(lastMove.color)} : ${speakMove(lastMove)}`}
+        </p>
+      </div>
+    </PieceSetContext.Provider>
   );
 }

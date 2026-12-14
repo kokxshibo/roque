@@ -4,7 +4,9 @@
   height: var(--board);
   border-radius: var(--board-radius);
   overflow: hidden;
-  background: repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%) 0 0 / 25% 25%;
+  background:
+    var(--board-texture, linear-gradient(transparent, transparent)),
+    repeating-conic-gradient(var(--square-dark) 0 25%, var(--square-light) 0 50%) 0 0 / 25% 25%;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;

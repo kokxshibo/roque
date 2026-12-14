@@ -5,7 +5,7 @@ import type { BotPlayer, BotRequest } from '../engine/bot';
 import type { Score } from '../engine/score';
 import { formatClock, remaining } from './clock';
 import { toPgn } from './pgn';
-import { canOfferDraw, GameStore, takebackPlies } from './store';
+import { canOfferDraw, DEFAULT_SETUP, GameStore, isPlayerTurn, takebackPlies } from './store';
 import type { GameSetup } from './types';
 
 const BLITZ = { initial: 180_000, increment: 2_000 };
@@ -28,7 +28,7 @@ function setupGame(replies: string[], setup: Partial<GameSetup> = {}, score: Sco
   };
   const store = new GameStore(
     { bot, analyst, thinkingTime: () => 500, random: () => 0.9 },
-    { elo: 800, color: 'w', time: null, ...setup },
+    { ...DEFAULT_SETUP, elo: 800, color: 'w', time: null, ...setup },
   );
   store.start();
   return { store, requests, game: () => store.getSnapshot() };
@@ -195,7 +195,7 @@ describe('nulle, abandon et indice', () => {
     const moves = LINE.split(' ');
     expect(
       context.store.restore({
-        setup: { elo: 800, color: 'w', time: null },
+        setup: { ...DEFAULT_SETUP, elo: 800 },
         playerColor: 'w',
         moves,
         times: moves.map(() => null),
@@ -233,6 +233,88 @@ describe('nulle, abandon et indice', () => {
     expect(game().hint).toEqual({ from: 'g1', to: 'f3' });
     play(store, 'e2e4');
     expect(game().hint).toBeNull();
+  });
+});
+
+describe('partie à deux sur le même écran', () => {
+  const local = () => setupGame([], { opponent: 'human' });
+
+  it('laisse jouer les deux camps, sans bot', async () => {
+    const { store, requests, game } = local();
+    expect(play(store, 'e2e4')).toBe(true);
+    expect(isPlayerTurn(game())).toBe(true);
+    expect(play(store, 'e7e5')).toBe(true);
+    await tick(2000);
+    expect(sans(store)).toBe('e4 e5');
+    expect(requests).toHaveLength(0);
+    expect(game().botStatus).toBe('idle');
+  });
+
+  it('annule un seul coup à la fois', () => {
+    const { store, game } = local();
+    play(store, 'e2e4');
+    play(store, 'e7e5');
+    expect(takebackPlies(game())).toBe(1);
+    store.takeback();
+    expect(sans(store)).toBe('e4');
+  });
+
+  it('fait abandonner le camp au trait et accepte la nulle d’un commun accord', async () => {
+    const first = local();
+    play(first.store, 'e2e4');
+    first.store.resign();
+    expect(first.game().result).toEqual({ winner: 'w', reason: 'resignation' });
+
+    const second = local();
+    play(second.store, 'e2e4');
+    play(second.store, 'e7e5');
+    expect(canOfferDraw(second.game())).toBe(true);
+    await second.store.offerDraw();
+    expect(second.game().result).toEqual({ winner: null, reason: 'agreement' });
+  });
+
+  it('garde les blancs en bas pour la revanche', () => {
+    const { store, game } = local();
+    store.resign();
+    store.rematch();
+    expect(game()).toMatchObject({ phase: 'playing', playerColor: 'w' });
+  });
+});
+
+describe('anciennes sauvegardes', () => {
+  it('complètent les réglages qui n’existaient pas encore', () => {
+    const { store, game } = setupGame([]);
+    const restored = store.restore({
+      setup: { elo: 1100, color: 'w', time: null } as unknown as GameSetup,
+      playerColor: 'w',
+      moves: ['e2e4'],
+      times: [null],
+      clock: null,
+    });
+    expect(restored).toBe(true);
+    expect(game().setup).toMatchObject({ elo: 1100, opponent: 'bot', style: 'balanced', autoFlip: false });
+  });
+});
+
+describe('styles de jeu', () => {
+  it('transmettent le style au bot', async () => {
+    const { store, requests } = setupGame(['e7e5'], { style: 'attacking' });
+    play(store, 'e2e4');
+    await tick(600);
+    expect(requests[0]).toMatchObject({ style: 'attacking' });
+  });
+
+  it('rendent le défenseur plus enclin à la nulle que l’attaquant', async () => {
+    const offer = async (style: 'solid' | 'attacking') => {
+      const context = setupGame([], { style }, { kind: 'cp', value: -60 });
+      const moves = 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4'.split(' ');
+      context.store.restore({ setup: { ...DEFAULT_SETUP, style }, playerColor: 'w', moves, times: moves.map(() => null), clock: null });
+      await context.store.offerDraw();
+      return context.game().result?.reason ?? 'refusée';
+    };
+    // Les blancs (le joueur) ont 0,6 pion de moins : le bot noir est mieux de 0,6.
+    expect(await offer('solid')).toBe('agreement');
+    expect(await offer('attacking')).toBe('refusée');
   });
 });
 

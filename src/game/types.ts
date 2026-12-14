@@ -1,5 +1,6 @@
 import type { Color, PieceSymbol, Square } from 'chess.js';
 import type { GameResult } from '../chess/outcome';
+import type { BotStyle } from '../engine/personality';
 
 export interface TimeControl {
   /** Temps de départ, en ms. */
@@ -10,10 +11,17 @@ export interface TimeControl {
 
 export type ColorChoice = Color | 'random';
 
+/** Contre l'ordinateur, ou à deux sur le même écran. */
+export type Opponent = 'bot' | 'human';
+
 export interface GameSetup {
+  opponent: Opponent;
   elo: number;
+  style: BotStyle;
   color: ColorChoice;
   time: TimeControl | null;
+  /** À deux : l'échiquier se tourne vers le camp qui doit jouer. */
+  autoFlip: boolean;
 }
 
 export interface PlayedMove {
@@ -27,6 +35,7 @@ export interface PlayedMove {
   captured: PieceSymbol | null;
   promotion: PieceSymbol | null;
   castling: boolean;
+  enPassant: boolean;
   check: boolean;
   /** Position après le coup. */
   fen: string;
